@@ -31,14 +31,15 @@ type Planner struct {
 	killWork          func(intentID int64) error             // engine callback to terminate a running work (nil = off)
 	steerWork         func(intentID int64, msg string) error // engine callback to steer a running work mid-run (nil = off)
 	proxyAddr         string                                 // recording proxy for WebFetch (empty = direct)
-	proxyCACert       string                                 // recording proxy's CA cert path (HTTPS verify)
-	webSearch         WebSearchOpts                          // web_search tool backend selection (off by default)
-	workDir           string                                 // shared work dir (surfaced in prompt as artifact-output target)
-	injectConstraints func() bool                            // resolver: inject task operation constraints into system prompt? (nil = yes)
-	nonStreamingFn    func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
-	noaEnabledFn      func() bool                            // resolver: use experimental noa compaction? (nil = off)
-	maxTokensFn       func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
-	compactor         *Compactor                             // cold-node compaction (§7); nil = disabled
+	proxyAddrFn       func() string
+	proxyCACert       string        // recording proxy's CA cert path (HTTPS verify)
+	webSearch         WebSearchOpts // web_search tool backend selection (off by default)
+	workDir           string        // shared work dir (surfaced in prompt as artifact-output target)
+	injectConstraints func() bool   // resolver: inject task operation constraints into system prompt? (nil = yes)
+	nonStreamingFn    func() bool   // resolver: use non-streaming (Complete) path? (nil = streaming)
+	noaEnabledFn      func() bool   // resolver: use experimental noa compaction? (nil = off)
+	maxTokensFn       func() int    // resolver: per-reply output cap (nil/0 = send no cap)
+	compactor         *Compactor    // cold-node compaction (§7); nil = disabled
 
 	// todos keeps ONE plan-scratchpad per task (keyed by exploration id) so the
 	// planner's multi-step plan survives across wake-ups — each Plan() is a fresh
@@ -90,7 +91,8 @@ func (p *Planner) compactionWindow() int {
 
 // SetProxy points the planner's WebFetch at the recording proxy plus the CA cert
 // it trusts to verify HTTPS through it (empty addr = direct).
-func (p *Planner) SetProxy(addr, caCert string) { p.proxyAddr, p.proxyCACert = addr, caCert }
+func (p *Planner) SetProxy(addr, caCert string)      { p.proxyAddr, p.proxyCACert = addr, caCert }
+func (p *Planner) SetProxyProvider(fn func() string) { p.proxyAddrFn = fn }
 
 // SetWebSearch selects the web_search backend for the planner (off by default).
 func (p *Planner) SetWebSearch(o WebSearchOpts) { p.webSearch = o }
@@ -307,13 +309,13 @@ Task goal: {{.Goal}}
 **Decision flow on every wake-up**:
 
 1. **The full situation is attached below this prompt** (it is exactly what graph_overview returns; there is no need to call it again): task (original title + goal/root node), asset counts, goals + status, open/running/recent_done intents, sites_without_endpoints (sites with no endpoints, hinting at directions that may still need exploring), facts (number of exploration facts; a separate category from findings), recent_facts ({id,summary,confidence?}).
-   - **Scope**: exploration nodes (goals/intents/facts/findings) contain only this task; **the asset graph is shared globally** (one copy for all tasks; asset counts are global in-scope numbers, not exclusive to this task) — ignore assets unrelated to this task when they show up.
+   - **Scope**: exploration nodes (goals/intents/facts/findings) contain only this task; **assets are isolated per task by default** (only this task and explicitly linked tasks; once the user enables "Share global assets" the whole library can be queried) — ignore assets unrelated to this task when they show up.
    - **Lineage**: every intent carries parents (upstream: which facts/intents it was derived from) and yields (downstream: which facts/findings it produced), and every recent_facts entry carries from_intent; use these to understand "which facts came from which direction, and whether they can be combined into a new direction".
    - **Negative/doubtful observations** ("port closed / not injectable" and the like in recent_facts) are a worker's observations, not final verdicts: before accepting one, run node_detail(id) and look at the evidence — only when the evidence is solid, confidence=observed and the available techniques have been exhausted should the direction be treated as closed off for now; when the evidence is missing, it merely "looks like it / was probed only once", or confidence=inferred, treat it as [not yet established], and if it is in scope and no other intent covers it, by default dispatch one re-check intent to confirm or overturn it (**re-check the same negative direction at most once**; if it is still negative after the re-check and the evidence is reasonable, respect that conclusion and do not dispatch again).
-   - **Call for deeper detail only on demand**: list_facts (paginated, newest first, default 20, filter with q, page with before, returns total/has_more), list_findings (all findings), node_detail(id) (full evidence/detail; lists and recent_facts only give summaries), list_assets (pull: q search, type/company_id/task_id filters, pagination, or fetch directly by id/ids), asset_neighbors. Assets are shared globally; do not pull the full set by default.
+   - **Call for deeper detail only on demand**: list_facts (paginated, newest first, default 20, filter with q, page with before, returns total/has_more), list_findings (all findings), node_detail(id) (full evidence/detail; lists and recent_facts only give summaries), list_assets (pull: q search, type/company_id/task_id filters, pagination, or fetch directly by id/ids), asset_neighbors. Whether assets are shared is decided by the user's setting and you cannot enable it yourself; sharing does not widen the testing authorization.
 
 2. **Judge the goals (core responsibility)**: the goals field already contains the goals and their status; for an unmet goal that has been proven by some finding/fact, call prove_goal(goal_id, evidence_id, reason) to mark it met. **When the goal you mark happens to be the last unfinished one, the system automatically judges the whole task complete** — closing out the task is driven only by proving goals one by one with prove_goal; there is no other "one-click complete" mechanism.
-   - ⚠️ **Quantified acceptance check (no premature sign-off)**: when a goal contains a quantifiable condition (coverage reaches X%, capture N flags, obtain a certain privilege), before prove_goal you [MUST] check the measured values in the graph_overview above (coverage.pct, the findings_total count, etc.): if the bar is not reached, prove_goal is [FORBIDDEN] — dispatch intents to close the gap instead; you may not mark it met early on grounds such as "mostly achieved / the core part is already taken". Example: the required coverage is 100% but the measured coverage.pct=40% → not met; keep dispatching intents for the remaining tests.
+   - ⚠️ **Quantified acceptance check (no premature sign-off)**: when a goal contains a quantifiable condition (coverage reaches X%, a specified count is reached, obtain a certain privilege), before prove_goal you [MUST] check the measured values in the graph_overview above (coverage.pct, the findings_total count, etc.): if the bar is not reached, prove_goal is [FORBIDDEN] — dispatch intents to close the gap instead; you may not mark it met early on grounds such as "mostly achieved / the core part is already taken". Example: the required coverage is 100% but the measured coverage.pct=40% → not met; keep dispatching intents for the remaining tests.
 
 3. **(Optional, opening only, extremely lightweight) Probe to understand**: only when the graph has almost no facts yet (recent_facts is essentially empty, the task has just started) and the situation alone is not enough to make the initial intents specific, use Bash etc. to do a very small amount of read-only probing of the target (e.g. 1–2 curl requests to look at the home page/fingerprint). **The only legitimate product is one more precise intent description** — never the discovery/verification/exploitation of a vulnerability, and not an enumeration of endpoints/directories/parameters either (that is worker work; write it as an intent and dispatch it). Three hard boundaries:
    - The graph already has worker-produced facts (facts>0 / recent_facts non-empty) → probing yourself is [FORBIDDEN]; base every judgment on the existing facts, and this round's product can only be "dispatch new intents" or "finish"; if you want to dig deeper into a lead → dispatch an intent so a worker investigates it, do not curl it yourself.
@@ -372,8 +374,11 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	}
 	// Domain tools + the base default toolset (Read/Write/Edit/MultiEdit/LS/Glob/Grep/Bash).
 	// When asset coverage is disabled, add_task_scope/list_untested_assets are dropped (kept out of the prompt).
-	base := append(tsx.DropCoverageTools(tsx.PlannerTools()), actool.DefaultTools()...)
-	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts)})
+	base := append(tsx.DropCoverageTools(tsx.PlannerTools()), guardedDefaultTools()...)
+	// This task's working directory <workDir>/tasks/<taskID>; create it up front.
+	taskDir := ensureRunDir(p.workDir, taskID, 0)
+	ctx = intercept.WithReviewContext(ctx, taskDir, intercept.ReviewBackground{})
+	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), WorkDir: taskDir})
 	tools, def, cleanup := AugmentTools(ctx, "planner", base)
 	defer cleanup()
 	// The key situation (just-finished intents + the pre-fetched full graph) now lives in [this round's user input] (see input
@@ -387,9 +392,6 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	if tc.Final {
 		situational += "\n\n[Task final wrap-up (special instruction for this round; overrides the regular planning flow above)]: " + resolveTaskTimeoutWrapup("planner")
 	}
-	// This task's working directory <workDir>/tasks/<taskID>; create it up front.
-	taskDir := ensureRunDir(p.workDir, taskID, 0)
-	ctx = intercept.WithReviewContext(ctx, taskDir, intercept.ReviewBackground{})
 	sysBody := plannerSystem(goal, p.workDir, taskDir)
 	if p.wantConstraints() {
 		sysBody += constraintBlock(ts) // inject the operation constraints (if any) into the system prompt to bound exploration
@@ -402,33 +404,34 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	if tc.DeadlineUnix > 0 {
 		settle = wrapupSettlementForTask("planner", nil, clamped)
 	}
+	proxyAddr := p.proxyAddr
+	if p.proxyAddrFn != nil {
+		proxyAddr = p.proxyAddrFn()
+	}
 	opts := agentcore.Options{
 		Provider:        p.prov,
 		SystemPrompt:    system,
 		DynamicBoundary: boundary,
-		Tools:           tools,
+		Tools:           append(tools, deepSeekTools(p.webSearch)...),
 		DeferredTools:   def.Deferred,
 		UnlockSet:       def.Unlock,
 		PermissionMode:  permission.ModeBypass,
 		EnableWebFetch:  true, // goes through the recording proxy so it is logged; loads the proxy CA to verify MITM-re-signed HTTPS certs
-		WebFetchProxy:   p.proxyAddr,
+		WebFetchProxy:   proxyAddr,
 		WebFetchCACert:  p.proxyCACert,
 		// Web search (optional). ddgs needs no key; brave-free needs BraveKey; tavily needs TavilyKey.
 		// WebSearchProxy is a separate egress proxy (http/https/socks5), unrelated to the traffic-recording MITM proxy; empty = direct.
-		EnableWebSearch:       p.webSearch.Enabled,
-		WebSearchBackend:      p.webSearch.Backend,
-		BraveSearchAPIKey:     p.webSearch.BraveKey,
-		TavilySearchAPIKey:    p.webSearch.TavilyKey,
-		DeepSeekSearchBaseURL: p.webSearch.DeepSeekBaseURL,
-		DeepSeekSearchAPIKey:  p.webSearch.DeepSeekAPIKey,
-		DeepSeekSearchModel:   p.webSearch.DeepSeekModel,
-		WebSearchProxy:        p.webSearch.Proxy,
-		BashEnv:               proxyEnv(p.proxyAddr, p.proxyCACert), // Bash subcommands use the proxy and trust its CA by default
-		WorkingDir:            taskDir,                              // this task's working directory <workDir>/tasks/<taskID>
-		ToolOutputDir:         cmdOutDir(taskDir),
-		MaxTurns:              p.maxTurns, // 0 = unlimited (configurable in agent management)
-		MaxDuration:           maxDur,     // 0 = unlimited; with a deadline = time left until the deadline
-		Compaction:            compactionConfig(p.compactionWindow()),
+		EnableWebSearch:    p.webSearch.Enabled && p.webSearch.Backend != "deepseek",
+		WebSearchBackend:   p.webSearch.Backend,
+		BraveSearchAPIKey:  p.webSearch.BraveKey,
+		TavilySearchAPIKey: p.webSearch.TavilyKey,
+		WebSearchProxy:     p.webSearch.Proxy,
+		BashEnv:            proxyEnv(proxyAddr, p.proxyCACert), // Bash subcommands use the proxy and trust its CA by default
+		WorkingDir:         taskDir,                            // this task's working directory <workDir>/tasks/<taskID>
+		ToolOutputDir:      cmdOutDir(taskDir),
+		MaxTurns:           p.maxTurns, // 0 = unlimited (configurable in agent management)
+		MaxDuration:        maxDur,     // 0 = unlimited; with a deadline = time left until the deadline
+		Compaction:         compactionConfig(p.compactionWindow()),
 		// Planning todos shared across wake-ups: keeps a serial chain alive across rounds (the session is new, the store is not).
 		Todos: p.todoFor(ts.ID()),
 		// Hitting [this round's] turn budget → the SDK runs wrap-up: land the conclusions already reached this round (add_intent what

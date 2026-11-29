@@ -212,6 +212,8 @@ var builtinAgents = []builtinAgent{
 	}, false, nil},
 	// Auto: the built-in "platform operations" agent. Not part of the pentest orchestration loop; driven from the chat page, it operates the platform with tools.
 	{"auto", "Auto", "assistant", "Platform operations assistant: uses tools to manage tasks (create / view / pause / give hints) and assets, and can create/modify skills, custom tools, and MCPs.", nil, false, nil},
+	// Asset mapper: read-only assistant used by the topology canvas and asset views.
+	{"asset_mapper", "Asset Mapper", "assistant", "Asset mapping assistant: summarizes the relationships between public, perimeter and internal assets and explains inbound paths from real asset data, without inferring connections out of thin air.", nil, false, nil},
 	// Pentest: the built-in "solo pentest" agent. Driven from the chat page, a single agent walks the whole pentest chain from recon to wrap-up, planning, executing and verifying on its own. Interactive shell is on by default.
 	{"pentest", "Pentest", "assistant", "Solo pentest agent: a single agent walks the whole chain from recon → finding the attack surface → deep exploitation → verification → wrap-up, planning, executing and adversarially verifying on its own.", nil, true, intp(0)},
 }
@@ -256,9 +258,12 @@ ON CONFLICT (agent_id, var_name) DO UPDATE
 		}
 		_ = d.SetSetting("interactive_shell_default_v1", "true")
 	}
-	// Seed the built-in browser (Playwright) MCP once — DISABLED by default (users
-	// enable it themselves when needed), no proxy by default. The traffic-capture toggle injects/strips
-	// the recording proxy + CA at runtime (server.Manager.syncBrowserMCPProxy).
+	// Seed the built-in browser (Playwright) MCP once, disabled: it runs Chromium
+	// without its sandbox against target pages, so an operator turns it on (the
+	// MCP page, or the report screenshot setting). Upstream v0.3.32 seeds it
+	// enabled. It uses Playwright's bundled Chromium rather than system Google
+	// Chrome. The traffic-capture toggle injects/strips the
+	// recording proxy + CA at runtime (server.Manager.syncBrowserMCPProxy).
 	// Insert only if absent so we never clobber user edits (args/env/enabled/
 	// visibility) on restart. The packaged image installs the pinned
 	// playwright-mcp binary, so use it directly instead of npx (no registry
@@ -267,7 +272,7 @@ ON CONFLICT (agent_id, var_name) DO UPDATE
 INSERT INTO mcp_servers(name, transport, command, args, env, enabled)
 VALUES ('browser', 'stdio', 'playwright-mcp', $1, '{}', false)
 ON CONFLICT (name) DO NOTHING`,
-		`["--headless","--no-sandbox"]`); err != nil {
+		`["--browser","chromium","--headless","--no-sandbox","--ignore-https-errors","--isolated"]`); err != nil {
 		return fmt.Errorf("seed browser mcp: %w", err)
 	}
 	// Migrate the upstream default row from npx to the pinned binary. Only the
@@ -277,6 +282,14 @@ UPDATE mcp_servers
 SET command='playwright-mcp', args='["--headless","--no-sandbox"]'::jsonb
 WHERE name='browser' AND command='npx'
   AND args='["@playwright/mcp","--headless"]'::jsonb`); err != nil {
+		return fmt.Errorf("migrate browser mcp: %w", err)
+	}
+	// Same migration for the later upstream default row (bundled Chromium flags).
+	if _, err := d.Exec(`
+UPDATE mcp_servers
+SET command='playwright-mcp', args='["--browser","chromium","--headless","--no-sandbox","--ignore-https-errors","--isolated"]'::jsonb
+WHERE name='browser' AND command='npx'
+  AND args='["@playwright/mcp","--browser","chromium","--headless","--no-sandbox","--ignore-https-errors","--isolated"]'::jsonb`); err != nil {
 		return fmt.Errorf("migrate browser mcp: %w", err)
 	}
 	// NOTE: the placeholder ScopeSentry data-source MCP (empty URL + empty X-API-Key,

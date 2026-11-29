@@ -57,10 +57,11 @@ func bootUpdateState() selfupdate.State {
 // 60 requests per hour per IP - without caching, a few extra tabs or page refreshes use up the quota,
 // and then the query fails just when you actually want to update. When the user explicitly clicks "Check for updates", force bypasses the cache.
 type releaseCache struct {
-	mu  sync.Mutex
-	rel *selfupdate.Release
-	err error
-	at  time.Time
+	mu      sync.Mutex
+	rel     *selfupdate.Release
+	err     error
+	at      time.Time
+	network string
 	// fetch is the fetch function, an injection point kept only for tests; when nil the real GitHub query is used.
 	fetch func(context.Context, *http.Client) (*selfupdate.Release, error)
 }
@@ -80,11 +81,11 @@ var relCache = &releaseCache{}
 //
 // The lock is held for the whole fetch: concurrent requests queue up for the result of the same query instead of each hitting GitHub
 // (several tabs querying at once right after page load is exactly when rate limiting is most easily triggered).
-func (c *releaseCache) get(ctx context.Context, client *http.Client, force bool) (*selfupdate.Release, error) {
+func (c *releaseCache) get(ctx context.Context, client *http.Client, force bool, network string) (*selfupdate.Release, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if !force {
+	if !force && c.network == network {
 		ttl := releaseTTL
 		if c.err != nil {
 			ttl = releaseErrTTL
@@ -106,7 +107,7 @@ func (c *releaseCache) get(ctx context.Context, client *http.Client, force bool)
 	if err != nil && ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return c.rel, err
 	}
-	c.rel, c.err, c.at = rel, err, time.Now()
+	c.rel, c.err, c.at, c.network = rel, err, time.Now(), network
 	return rel, err
 }
 
@@ -239,8 +240,13 @@ func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request) {
 
 	// The top-bar hint uses the cache (default); when the user clicks "Check for updates", force=1 forces a refetch.
 	force := r.URL.Query().Get("force") != ""
-	client := selfupdate.NewClient(s.m.GlobalProxy())
-	rel, err := relCache.get(r.Context(), client, force)
+	client, network, err := s.updateClient()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	defer client.CloseIdleConnections()
+	rel, err := relCache.get(r.Context(), client, force, network)
 	if err != nil {
 		out["error"] = err.Error()
 		writeJSON(w, 200, out)
@@ -289,8 +295,13 @@ func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
 	current := BuildVersion
 
 	// Use the cache: this ensures the version installed is the one the user saw and confirmed in the UI.
-	client := selfupdate.NewClient(s.m.GlobalProxy())
-	rel, err := relCache.get(r.Context(), client, false)
+	client, network, err := s.updateClient()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	defer client.CloseIdleConnections()
+	rel, err := relCache.get(r.Context(), client, false, network)
 	if err != nil {
 		writeErr(w, 502, err.Error())
 		return
@@ -312,6 +323,7 @@ func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		// s.ctx is used deliberately instead of the request's ctx: the request ends as soon as the HTTP response returns,
 		// and a download hanging on it would be cancelled immediately.
+		defer client.CloseIdleConnections()
 		err := selfupdate.Stage(s.ctx, client, rel, current, func(ph selfupdate.Phase, pct int, msg string) {
 			updHub.publish(ph, pct, msg)
 		})

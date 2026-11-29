@@ -1,5 +1,4 @@
 "use client";
-
 import * as React from "react";
 
 import {
@@ -27,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
 import type {
   AssetInterceptKind,
@@ -55,29 +55,30 @@ function cacheHitRate(cacheRead: number, input: number): string {
 }
 
 // Display value for a test-scope row: domain / network / company.
-function scopeValue(row: TaskScopeRow): string {
+function scopeValue(row: TaskScopeRow, ui: UITranslate): string {
   if (row.value) return row.value;
   if (row.domain) return row.domain;
   if (row.net) return row.net;
-  if (row.company_id) return row.company_name?.trim() ? row.company_name : `Company #${row.company_id}`;
+  if (row.company_id)
+    return row.company_name?.trim() ? row.company_name : ui("screen.ef6e5841efc6ef", { v0: row.company_id });
   return "—";
 }
 
-const SCOPE_KIND_LABELS: Record<TaskScopeRow["kind"], string> = {
-  company: "Company",
-  root_domain: "Root domain",
-  subdomain: "Subdomain",
+const SCOPE_KIND_LABELS = (ui: UITranslate): Record<TaskScopeRow["kind"], string> => ({
+  company: ui("screen.e06ff957ed48e8"),
+  root_domain: ui("screen.bc208f697acff9"),
+  subdomain: ui("screen.4b4788120c34db"),
   ip: "IP",
-  cidr: "CIDR block",
+  cidr: ui("screen.097e79b99ea5ca"),
   icp: "ICP",
-  keyword: "Keyword",
-};
+  keyword: ui("screen.1f7f0db90f932d"),
+});
 
-const SCOPE_SOURCE_LABELS: Record<TaskScopeRow["source"], string> = {
-  auto: "Auto",
+const SCOPE_SOURCE_LABELS = (ui: UITranslate): Record<TaskScopeRow["source"], string> => ({
+  auto: ui("screen.7eb336e42cb507"),
   agent: "Agent",
-  manual: "Manual",
-};
+  manual: ui("screen.962f41ef825b72"),
+});
 
 function StatCard({
   label,
@@ -104,6 +105,8 @@ function StatCard({
 }
 
 export function OverviewTab({ taskId }: { taskId: string }) {
+  const { ui } = useUITranslation();
+
   const [task, setTask] = React.useState<Task | null>(null);
   const [stats, setStats] = React.useState<Stats | null>(null);
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
@@ -183,7 +186,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       setGoalVuln("");
       await loadGoals();
     } catch (e) {
-      setGoalErr(e instanceof Error ? e.message : "Add failed");
+      setGoalErr(e instanceof Error ? e.message : ui("screen.2ca15f1e2bb7d9"));
     } finally {
       setGoalBusy(false);
     }
@@ -211,7 +214,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       cancelEditGoal();
       await loadGoals();
     } catch (e) {
-      setGoalErr(e instanceof Error ? e.message : "Save failed");
+      setGoalErr(e instanceof Error ? e.message : ui("screen.6309a3bb5ba4c7"));
     } finally {
       setGoalBusy(false);
     }
@@ -245,7 +248,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       setConText("");
       await loadConstraints();
     } catch (e) {
-      setConErr(e instanceof Error ? e.message : "Add failed");
+      setConErr(e instanceof Error ? e.message : ui("screen.2ca15f1e2bb7d9"));
     } finally {
       setConBusy(false);
     }
@@ -273,7 +276,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       cancelEditConstraint();
       await loadConstraints();
     } catch (e) {
-      setConErr(e instanceof Error ? e.message : "Save failed");
+      setConErr(e instanceof Error ? e.message : ui("screen.6309a3bb5ba4c7"));
     } finally {
       setConBusy(false);
     }
@@ -298,7 +301,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       setScopeValueInput("");
       await loadScope();
     } catch (e) {
-      setScopeErr(e instanceof Error ? e.message : "Add failed");
+      setScopeErr(e instanceof Error ? e.message : ui("screen.2ca15f1e2bb7d9"));
     } finally {
       setScopeBusy(false);
     }
@@ -437,16 +440,16 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <TargetIcon className="size-4 text-primary" /> Task description and goal
+            <TargetIcon className="size-4 text-primary" /> {ui("screen.dcd70cbdff463d")}
           </CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">Description</div>
+            <div className="text-xs font-medium text-muted-foreground">{ui("screen.dc2ba467fc7ac9")}</div>
             <p className="text-sm whitespace-pre-wrap break-words">{task?.description?.trim() || "—"}</p>
           </div>
           <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">Goal</div>
+            <div className="text-xs font-medium text-muted-foreground">{ui("screen.57060c88a36bf3")}</div>
             <p className="text-sm whitespace-pre-wrap break-words">{task?.goal?.trim() || "—"}</p>
           </div>
         </CardContent>
@@ -457,9 +460,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <ListChecksIcon className="size-4 text-primary" /> Goal management
+            <ListChecksIcon className="size-4 text-primary" /> {ui("screen.5cb4a135cb1231")}
             <span className="text-muted-foreground text-xs font-normal">
-              ({goals.length} verifiable goals; adding/editing notifies the planner and revives the task)
+              {ui("screen.414cc950518ecd")}
+              {goals.length} {ui("screen.d968fad4df505c")}
             </span>
           </CardTitle>
         </CardHeader>
@@ -468,7 +472,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <Input
               className="h-7 min-w-56 flex-1 text-sm"
-              placeholder="Add a goal, e.g. &quot;gain unauthorized access to an admin account&quot;"
+              placeholder={ui("screen.27c7741caebcad")}
               value={goalText}
               onChange={(e) => setGoalText(e.target.value)}
               onKeyDown={(e) => {
@@ -478,7 +482,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             />
             <Input
               className="h-7 w-32 text-sm"
-              placeholder="Vulnerability class (optional)"
+              placeholder={ui("screen.bded0a7d463a70")}
               value={goalVuln}
               onChange={(e) => setGoalVuln(e.target.value)}
               onKeyDown={(e) => {
@@ -487,7 +491,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               disabled={goalBusy}
             />
             <Button size="sm" variant="outline" disabled={goalBusy || !goalText.trim()} onClick={() => void addGoal()}>
-              <PlusIcon className="size-3.5" /> Add
+              <PlusIcon className="size-3.5" /> {ui("screen.7a8a11ead50742")}
             </Button>
             {goalErr && <span className="text-xs text-red-500">{goalErr}</span>}
           </div>
@@ -510,7 +514,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     />
                     <Input
                       className="h-7 w-32 text-sm"
-                      placeholder="Vulnerability class (optional)"
+                      placeholder={ui("screen.bded0a7d463a70")}
                       value={editVuln}
                       onChange={(e) => setEditVuln(e.target.value)}
                       onKeyDown={(e) => {
@@ -570,7 +574,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               )}
             </div>
           ) : (
-            <p className="text-muted-foreground text-sm">No goals yet. Once added, the planner dispatches exploration intents based on them and judges completion.</p>
+            <p className="text-muted-foreground text-sm">{ui("screen.6ca1f2eb099b5e")}</p>
           )}
         </CardContent>
       </Card>
@@ -580,9 +584,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldAlertIcon className="size-4 text-amber-500" /> Operation constraints
+            <ShieldAlertIcon className="size-4 text-amber-500" /> {ui("screen.a8e4b260e16c59")}
             <span className="text-muted-foreground text-xs font-normal">
-              (bounds planner/worker exploration; {constraints.length} total; changes take effect next planning round)
+              {ui("screen.691f172a77731d")}
+              {constraints.length} {ui("screen.e8bc17b1cbc7c0")}
             </span>
           </CardTitle>
         </CardHeader>
@@ -594,12 +599,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               value={conKind}
               onChange={(e) => setConKind(e.target.value as TaskConstraint["kind"])}
             >
-              <NativeSelectOption value="deny">Deny</NativeSelectOption>
-              <NativeSelectOption value="allow">Allow</NativeSelectOption>
+              <NativeSelectOption value="deny">{ui("screen.b645c326ce3ecb")}</NativeSelectOption>
+              <NativeSelectOption value="allow">{ui("screen.ce7ef28b670ade")}</NativeSelectOption>
             </NativeSelect>
             <Input
               className="h-7 min-w-56 flex-1 text-sm"
-              placeholder="An operation constraint, e.g. &quot;only test the current port, do not scan others&quot;"
+              placeholder={ui("screen.8a26794f3e2cef")}
               value={conText}
               onChange={(e) => setConText(e.target.value)}
               onKeyDown={(e) => {
@@ -613,7 +618,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               disabled={conBusy || !conText.trim()}
               onClick={() => void addConstraint()}
             >
-              <PlusIcon className="size-3.5" /> Add
+              <PlusIcon className="size-3.5" /> {ui("screen.7a8a11ead50742")}
             </Button>
             {conErr && <span className="text-xs text-red-500">{conErr}</span>}
           </div>
@@ -628,8 +633,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       value={editConKind}
                       onChange={(e) => setEditConKind(e.target.value as TaskConstraint["kind"])}
                     >
-                      <NativeSelectOption value="deny">Deny</NativeSelectOption>
-                      <NativeSelectOption value="allow">Allow</NativeSelectOption>
+                      <NativeSelectOption value="deny">{ui("screen.b645c326ce3ecb")}</NativeSelectOption>
+                      <NativeSelectOption value="allow">{ui("screen.ce7ef28b670ade")}</NativeSelectOption>
                     </NativeSelect>
                     <Input
                       className="h-7 min-w-56 flex-1 text-sm"
@@ -670,7 +675,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                           : "bg-red-500/15 text-red-600 dark:text-red-400"
                       }`}
                     >
-                      {c.kind === "allow" ? "Allow" : "Deny"}
+                      {c.kind === "allow" ? ui("screen.ce7ef28b670ade") : ui("screen.b645c326ce3ecb")}
                     </span>
                     <span className="min-w-0 flex-1 break-words">{c.text}</span>
                     <Button
@@ -696,9 +701,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               )}
             </div>
           ) : (
-            <p className="text-muted-foreground text-sm">
-              No operation constraints yet. They are extracted automatically from the description/goal when a task is created; you can also add, edit, and delete them here to bound which operations are allowed/denied.
-            </p>
+            <p className="text-muted-foreground text-sm">{ui("screen.fbc65e7a177185")}</p>
           )}
         </CardContent>
       </Card>
@@ -707,8 +710,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <TargetIcon className="size-4 text-emerald-500" /> Asset test coverage
-              <span className="text-muted-foreground text-xs font-normal">(rough estimate, for reference only)</span>
+              <TargetIcon className="size-4 text-emerald-500" /> {ui("screen.1f3fea8ba99368")}
+              <span className="text-muted-foreground text-xs font-normal">{ui("screen.3bbf3619429b58")}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -717,7 +720,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 {coverage.pct != null ? Math.round(coverage.pct * 100) + "%" : "—"}
               </span>
               <span className="text-muted-foreground text-sm">
-                Tested {coverage.tested} / in scope {coverage.denominator}
+                {ui("screen.a5b4e9d5e4e0f1")}
+                {coverage.tested} {ui("screen.aac19d278a1d06")}
+                {coverage.denominator}
               </span>
             </div>
             {coverage.pct != null && <Progress value={Math.round(coverage.pct * 100)} />}
@@ -740,9 +745,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <CoinsIcon className="size-4 text-amber-500" /> LLM token usage
+            <CoinsIcon className="size-4 text-amber-500" /> {ui("screen.a9f27504fc5dfa")}
             <span className="text-muted-foreground text-xs font-normal">
-              (by model{tokenTotals.calls > 0 ? `, ${tokenTotals.calls} calls total` : ""})
+              {ui("screen.518ff9cbbd34ee")}
+              {tokenTotals.calls > 0 ? ui("screen.8ae5affe549abb", { v0: tokenTotals.calls }) : ""}
+              {ui("punctuation.f2e44c6c95")}
             </span>
           </CardTitle>
         </CardHeader>
@@ -752,19 +759,19 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               {/* Totals overview */}
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
                 <span className="tabular-nums">
-                  <span className="text-muted-foreground">Input </span>
+                  <span className="text-muted-foreground">{ui("screen.2087c777c06fef")}</span>
                   <span className="font-semibold">{fmtTokens(tokenTotals.input)}</span>
                 </span>
                 <span className="tabular-nums">
-                  <span className="text-muted-foreground">Output </span>
+                  <span className="text-muted-foreground">{ui("screen.fb04addb4c2654")}</span>
                   <span className="font-semibold">{fmtTokens(tokenTotals.output)}</span>
                 </span>
                 <span className="tabular-nums">
-                  <span className="text-muted-foreground">Cache reads </span>
+                  <span className="text-muted-foreground">{ui("screen.ae5090199fb03c")}</span>
                   <span className="font-semibold">{fmtTokens(tokenTotals.cacheRead)}</span>
                 </span>
                 <span className="tabular-nums">
-                  <span className="text-muted-foreground">Cache hit rate </span>
+                  <span className="text-muted-foreground">{ui("screen.13b61c5f697b67")}</span>
                   <span className="font-semibold text-emerald-500">
                     {cacheHitRate(tokenTotals.cacheRead, tokenTotals.input)}
                   </span>
@@ -775,12 +782,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-muted-foreground border-b text-left text-xs">
-                      <th className="py-1.5 pr-3 font-medium">Model</th>
-                      <th className="py-1.5 pr-3 text-right font-medium">Calls</th>
-                      <th className="py-1.5 pr-3 text-right font-medium">Input</th>
-                      <th className="py-1.5 pr-3 text-right font-medium">Output</th>
-                      <th className="py-1.5 pr-3 text-right font-medium">Cache reads</th>
-                      <th className="py-1.5 text-right font-medium">Hit rate</th>
+                      <th className="py-1.5 pr-3 font-medium">{ui("screen.c98e118e0a43f0")}</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">{ui("screen.653b123c956d3b")}</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">{ui("screen.2087c777c06fef")}</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">{ui("screen.fb04addb4c2654")}</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">{ui("screen.ae5090199fb03c")}</th>
+                      <th className="py-1.5 text-right font-medium">{ui("screen.da9e37af918721")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -803,7 +810,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               </div>
             </>
           ) : (
-            <p className="text-muted-foreground text-sm">No LLM usage yet (the task has not made any calls, or records are still being written).</p>
+            <p className="text-muted-foreground text-sm">{ui("screen.2cba33889bbb40")}</p>
           )}
         </CardContent>
       </Card>
@@ -811,9 +818,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldCheckIcon className="size-4 text-emerald-500" /> Test scope
+            <ShieldCheckIcon className="size-4 text-emerald-500" /> {ui("screen.018520e616738b")}
             <span className="text-muted-foreground text-xs font-normal">
-              (coverage denominator + authorization boundary; {scope.length} total)
+              {ui("screen.74ca645474f495")}
+              {scope.length} {ui("screen.34265e57698b1a")}
             </span>
           </CardTitle>
         </CardHeader>
@@ -825,26 +833,26 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               value={scopeKind}
               onChange={(e) => setScopeKind(e.target.value as TaskScopeRow["kind"])}
             >
-              <NativeSelectOption value="root_domain">Root domain</NativeSelectOption>
-              <NativeSelectOption value="subdomain">Subdomain</NativeSelectOption>
+              <NativeSelectOption value="root_domain">{ui("screen.bc208f697acff9")}</NativeSelectOption>
+              <NativeSelectOption value="subdomain">{ui("screen.4b4788120c34db")}</NativeSelectOption>
               <NativeSelectOption value="ip">IP</NativeSelectOption>
-              <NativeSelectOption value="cidr">CIDR block</NativeSelectOption>
+              <NativeSelectOption value="cidr">{ui("screen.097e79b99ea5ca")}</NativeSelectOption>
               <NativeSelectOption value="icp">ICP</NativeSelectOption>
-              <NativeSelectOption value="keyword">Keyword</NativeSelectOption>
-              <NativeSelectOption value="company">Company</NativeSelectOption>
+              <NativeSelectOption value="keyword">{ui("screen.1f7f0db90f932d")}</NativeSelectOption>
+              <NativeSelectOption value="company">{ui("screen.e06ff957ed48e8")}</NativeSelectOption>
             </NativeSelect>
             <Input
               className="h-7 w-56 text-sm"
               placeholder={
                 scopeKind === "company"
-                  ? "Company name or id"
+                  ? ui("screen.8df2fce4fbb7e2")
                   : scopeKind === "ip" || scopeKind === "cidr"
-                    ? "e.g. 10.0.0.1 or 10.0.0.0/24"
+                    ? ui("screen.af924e597043e2")
                     : scopeKind === "icp"
-                      ? "e.g. ICP filing number"
+                      ? ui("screen.e1be8d821d9d6a")
                       : scopeKind === "keyword"
-                        ? "e.g. company name keyword"
-                        : "e.g. example.com"
+                        ? ui("screen.ecb61a559391db")
+                        : ui("screen.f51539de19d5cf")
               }
               value={scopeValueInput}
               onChange={(e) => setScopeValueInput(e.target.value)}
@@ -859,7 +867,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               disabled={scopeBusy || !scopeValueInput.trim()}
               onClick={() => void addScope()}
             >
-              <PlusIcon className="size-3.5" /> Add
+              <PlusIcon className="size-3.5" /> {ui("screen.7a8a11ead50742")}
             </Button>
             {scopeErr && <span className="text-xs text-red-500">{scopeErr}</span>}
           </div>
@@ -869,10 +877,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               {scope.map((row) => (
                 <div key={row.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
                   <span className="bg-muted text-muted-foreground shrink-0 rounded px-1.5 py-0.5 text-xs">
-                    {SCOPE_KIND_LABELS[row.kind]}
+                    {SCOPE_KIND_LABELS(ui)[row.kind]}
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{scopeValue(row)}</span>
-                  <span className="text-muted-foreground shrink-0 text-xs">{SCOPE_SOURCE_LABELS[row.source]}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{scopeValue(row, ui)}</span>
+                  <span className="text-muted-foreground shrink-0 text-xs">{SCOPE_SOURCE_LABELS(ui)[row.source]}</span>
                   {row.task_id.toString() === taskId ? (
                     <Button
                       size="sm"
@@ -883,13 +891,13 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       <Trash2Icon className="size-3.5 text-red-500" />
                     </Button>
                   ) : (
-                    <span className="text-muted-foreground shrink-0 text-xs">Inherited</span>
+                    <span className="text-muted-foreground shrink-0 text-xs">{ui("screen.49f1e2b9d18b55")}</span>
                   )}
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-muted-foreground text-sm">No test scope yet. Once added, it serves as the denominator for asset coverage.</p>
+            <p className="text-muted-foreground text-sm">{ui("screen.1a08b3ad372db3")}</p>
           )}
         </CardContent>
       </Card>
@@ -897,12 +905,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <ActivityIcon className="size-4 text-blue-500" /> Heartbeat
+            <ActivityIcon className="size-4 text-blue-500" /> {ui("screen.07b960cac23749")}
           </CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <div>
-            <div className="text-xs text-muted-foreground">Engine state</div>
+            <div className="text-xs text-muted-foreground">{ui("screen.98085443a99345")}</div>
             <StatusBadge
               domain="engine"
               value={stats?.engine_mode ?? task?.engine_mode ?? "idle"}
@@ -911,28 +919,29 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             />
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">Running workers</div>
+            <div className="text-xs text-muted-foreground">{ui("screen.9c99a71f148510")}</div>
             <div className="mt-1 text-lg font-semibold tabular-nums">{running.length}</div>
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">Last activity</div>
+            <div className="text-xs text-muted-foreground">{ui("screen.41f5cada11edbc")}</div>
             <div className="mt-1 inline-flex items-center gap-1 text-sm">
               <ClockIcon className="size-3.5" />
-              {task?.last_activity ? new Date(task.last_activity).toLocaleTimeString("zh-CN") : "—"}
+              {task?.last_activity ? new Date(task.last_activity).toLocaleTimeString(ui("screen.91610255157661")) : "—"}
             </div>
           </div>
           <div>
             <div className="text-xs text-muted-foreground">
-              Goals {task?.goals_met ?? 0}/{task?.goals_total ?? 0}
+              {ui("screen.57060c88a36bf3")}
+              {task?.goals_met ?? 0}/{task?.goals_total ?? 0}
             </div>
             <Progress value={goalsPct} className="mt-2" />
           </div>
           {task?.completed_unix && task.completed_unix > 0 ? (
             <div>
-              <div className="text-xs text-muted-foreground">Completed at</div>
+              <div className="text-xs text-muted-foreground">{ui("screen.9a62e0a4ea3a9a")}</div>
               <div className="mt-1 inline-flex items-center gap-1 text-sm">
                 <ClockIcon className="size-3.5" />
-                {new Date(task.completed_unix * 1000).toLocaleString("zh-CN")}
+                {new Date(task.completed_unix * 1000).toLocaleString(ui("screen.91610255157661"))}
               </div>
             </div>
           ) : null}
@@ -944,7 +953,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
-              <TargetIcon className="size-4" /> In-progress intents
+              <TargetIcon className="size-4" /> {ui("screen.842c9e7e8d7ab6")}
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -954,32 +963,32 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 <span className="min-w-0 flex-1 truncate">{i.payload}</span>
               </div>
             ))}
-            {running.length === 0 && <p className="text-sm text-muted-foreground">No in-progress intents</p>}
+            {running.length === 0 && <p className="text-sm text-muted-foreground">{ui("screen.4dfaa77fa8af91")}</p>}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
-              <AlertTriangleIcon className="size-4 text-amber-500" /> Needs attention
+              <AlertTriangleIcon className="size-4 text-amber-500" /> {ui("screen.f121ab742cefcb")}
             </CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-3 text-sm">
             <div>
               <div className="text-2xl font-semibold tabular-nums text-red-600">{taskFindings.length}</div>
-              <div className="text-xs text-muted-foreground">Confirmed findings</div>
+              <div className="text-xs text-muted-foreground">{ui("screen.a940e35ffc6283")}</div>
             </div>
             <div>
               <div className="text-2xl font-semibold tabular-nums text-blue-600">{running.length}</div>
-              <div className="text-xs text-muted-foreground">Running</div>
+              <div className="text-xs text-muted-foreground">{ui("screen.5026a63b58cdf0")}</div>
             </div>
             <div>
               <div className="text-2xl font-semibold tabular-nums">{open.length}</div>
-              <div className="text-xs text-muted-foreground">frontier unclaimed</div>
+              <div className="text-xs text-muted-foreground">{ui("screen.0ac94398d88ecd")}</div>
             </div>
             <div>
               <div className="text-2xl font-semibold tabular-nums text-red-600">{blocked.length}</div>
-              <div className="text-xs text-muted-foreground">Blocked intents</div>
+              <div className="text-xs text-muted-foreground">{ui("screen.25ec4d893a00a9")}</div>
             </div>
           </CardContent>
         </Card>
@@ -987,7 +996,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
-              <BugIcon className="size-4 text-red-500" /> Recent findings
+              <BugIcon className="size-4 text-red-500" /> {ui("screen.d4aa8ba1b15d71")}
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -997,7 +1006,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 <span className="min-w-0 flex-1 truncate">{f.summary}</span>
               </div>
             ))}
-            {taskFindings.length === 0 && <p className="text-sm text-muted-foreground">No findings yet</p>}
+            {taskFindings.length === 0 && (
+              <p className="text-sm text-muted-foreground">{ui("screen.138d19c2925d1d")}</p>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -1009,12 +1020,15 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         <Card className="border-red-500/30">
           <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
             <CardTitle className="flex items-center gap-2 text-sm">
-              <AlertTriangleIcon className="size-4 text-red-500" /> Blocked/error intents
-              <span className="text-xs font-normal text-muted-foreground">({blocked.length} total, can rerun)</span>
+              <AlertTriangleIcon className="size-4 text-red-500" /> {ui("screen.2dc354cfa59d7b")}
+              <span className="text-xs font-normal text-muted-foreground">
+                {ui("screen.b0257eb240e922")}
+                {blocked.length} {ui("screen.bd8a7397256a08")}
+              </span>
             </CardTitle>
             <Button size="sm" variant="outline" disabled={rerunning.has("__all__")} onClick={() => void rerunAll()}>
               <RefreshCwIcon className={`size-3.5 ${rerunning.has("__all__") ? "animate-spin" : ""}`} />
-              Rerun all
+              {ui("screen.70efdf3891038f")}
             </Button>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -1030,13 +1044,14 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   onClick={() => void rerunOne(i.id)}
                 >
                   <RefreshCwIcon className={`size-3 ${rerunning.has(i.id) ? "animate-spin" : ""}`} />
-                  Rerun
+                  {ui("screen.70defdcf7512ed")}
                 </Button>
               </div>
             ))}
             {blocked.length > 20 && (
               <p className="text-xs text-muted-foreground">
-                Showing the first 20; click "Rerun all" to process the remaining {blocked.length - 20}.
+                {ui("screen.be83f016e96dd9")}
+                {blocked.length - 20} {ui("screen.a2e6dacd32869b")}
               </p>
             )}
           </CardContent>
@@ -1045,32 +1060,50 @@ export function OverviewTab({ taskId }: { taskId: string }) {
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-        <StatCard label="Unclaimed intents" value={open.length} icon={ShieldCheckIcon} sub="frontier open" />
-        <StatCard label="Confirmed findings" value={taskFindings.length} icon={BugIcon} sub="This task" />
-        <StatCard label="Total intents" value={intents.length} icon={AlertTriangleIcon} sub="All intents in this task" />
+        <StatCard
+          label={ui("screen.9f88c35d452d19")}
+          value={open.length}
+          icon={ShieldCheckIcon}
+          sub={ui("screen.9bc3090f533434")}
+        />
+        <StatCard
+          label={ui("screen.00fc7aa53d600f")}
+          value={taskFindings.length}
+          icon={BugIcon}
+          sub={ui("screen.1a6c2ec67a79f0")}
+        />
+        <StatCard
+          label={ui("screen.00e0be2055794e")}
+          value={intents.length}
+          icon={AlertTriangleIcon}
+          sub={ui("screen.9751ecad2cdb7d")}
+        />
       </div>
     </div>
   );
 }
 
-const TASK_RULE_KIND_OPTIONS: { value: AssetInterceptKind; label: string; placeholder: string }[] = [
-  { value: "exact_domain", label: "Domain (exact)", placeholder: "example.gov.cn" },
-  { value: "exact_ip", label: "IP (exact)", placeholder: "203.0.113.10" },
-  { value: "exact_url", label: "URL (exact)", placeholder: "https://example.com/login" },
-  { value: "fuzzy_domain", label: "Domain (fuzzy)", placeholder: ".gov.cn" },
-  { value: "fuzzy_ip", label: "IP (fuzzy)", placeholder: "203.0.113." },
-  { value: "fuzzy_url", label: "URL (fuzzy)", placeholder: "/admin" },
-  { value: "cidr", label: "CIDR block", placeholder: "192.168.0.0/16" },
+const TASK_RULE_KIND_OPTIONS = (
+  ui: UITranslate,
+): { value: AssetInterceptKind; label: string; placeholder: string }[] => [
+  { value: "exact_domain", label: ui("screen.0197fed8c2149d"), placeholder: "example.gov.cn" },
+  { value: "exact_ip", label: ui("screen.bece7fde434202"), placeholder: "203.0.113.10" },
+  { value: "exact_url", label: ui("screen.bc6e5cd63310d1"), placeholder: "https://example.com/login" },
+  { value: "fuzzy_domain", label: ui("screen.0958b6ce71b44e"), placeholder: ".gov.cn" },
+  { value: "fuzzy_ip", label: ui("screen.2f565eee814bb7"), placeholder: "203.0.113." },
+  { value: "fuzzy_url", label: ui("screen.2100659ebbb4df"), placeholder: "/admin" },
+  { value: "cidr", label: ui("screen.cc8f71b98fccc4"), placeholder: "192.168.0.0/16" },
 ];
 
-const TASK_RULE_KIND_LABEL: Record<AssetInterceptKind, string> = Object.fromEntries(
-  TASK_RULE_KIND_OPTIONS.map((o) => [o.value, o.label]),
-) as Record<AssetInterceptKind, string>;
+const TASK_RULE_KIND_LABEL = (ui: UITranslate): Record<AssetInterceptKind, string> =>
+  Object.fromEntries(TASK_RULE_KIND_OPTIONS(ui).map((o) => [o.value, o.label])) as Record<AssetInterceptKind, string>;
 
 // TaskInterceptRulesCard manages "task-level asset block / allow rules" in the task overview:
 // list + add + inline edit + delete + enable switch. Rules apply only to this task and are not
 // added to the global table.
 function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
+  const { ui } = useUITranslation();
+
   const [rules, setRules] = React.useState<AssetInterceptRule[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState("");
@@ -1166,15 +1199,16 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
     }
   }
 
-  const placeholder = TASK_RULE_KIND_OPTIONS.find((o) => o.value === newKind)?.placeholder ?? "";
+  const placeholder = TASK_RULE_KIND_OPTIONS(ui).find((o) => o.value === newKind)?.placeholder ?? "";
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <ShieldCheckIcon className="size-4 text-sky-500" /> Task-level asset block / allow
+          <ShieldCheckIcon className="size-4 text-sky-500" /> {ui("screen.3b84e275738c44")}
           <span className="text-muted-foreground text-xs font-normal">
-            (applies only to this task, not global; blocks are evaluated before allows; {rules.length} total)
+            {ui("screen.8e67b6bf7df911")}
+            {rules.length} {ui("screen.34265e57698b1a")}
           </span>
         </CardTitle>
       </CardHeader>
@@ -1182,11 +1216,11 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
         {/* Add form */}
         <div className="flex flex-wrap items-center gap-2">
           <NativeSelect size="sm" value={newAction} onChange={(e) => setNewAction(e.target.value as "block" | "allow")}>
-            <NativeSelectOption value="block">Block</NativeSelectOption>
-            <NativeSelectOption value="allow">Allow</NativeSelectOption>
+            <NativeSelectOption value="block">{ui("screen.bf33347e3c8572")}</NativeSelectOption>
+            <NativeSelectOption value="allow">{ui("screen.ce7ef28b670ade")}</NativeSelectOption>
           </NativeSelect>
           <NativeSelect size="sm" value={newKind} onChange={(e) => setNewKind(e.target.value as AssetInterceptKind)}>
-            {TASK_RULE_KIND_OPTIONS.map((o) => (
+            {TASK_RULE_KIND_OPTIONS(ui).map((o) => (
               <NativeSelectOption key={o.value} value={o.value}>
                 {o.label}
               </NativeSelectOption>
@@ -1204,13 +1238,13 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
           />
           <Input
             className="h-7 w-36 text-sm"
-            placeholder="Note (optional)"
+            placeholder={ui("screen.60f5d305b71a06")}
             value={newNote}
             onChange={(e) => setNewNote(e.target.value)}
             disabled={busy}
           />
           <Button size="sm" variant="outline" disabled={busy || !newPattern.trim()} onClick={() => void add()}>
-            <PlusIcon className="size-3.5" /> Add
+            <PlusIcon className="size-3.5" /> {ui("screen.7a8a11ead50742")}
           </Button>
           {err && <span className="text-xs text-red-500">{err}</span>}
         </div>
@@ -1225,15 +1259,15 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                     value={editAction}
                     onChange={(e) => setEditAction(e.target.value as "block" | "allow")}
                   >
-                    <NativeSelectOption value="block">Block</NativeSelectOption>
-                    <NativeSelectOption value="allow">Allow</NativeSelectOption>
+                    <NativeSelectOption value="block">{ui("screen.bf33347e3c8572")}</NativeSelectOption>
+                    <NativeSelectOption value="allow">{ui("screen.ce7ef28b670ade")}</NativeSelectOption>
                   </NativeSelect>
                   <NativeSelect
                     size="sm"
                     value={editKind}
                     onChange={(e) => setEditKind(e.target.value as AssetInterceptKind)}
                   >
-                    {TASK_RULE_KIND_OPTIONS.map((o) => (
+                    {TASK_RULE_KIND_OPTIONS(ui).map((o) => (
                       <NativeSelectOption key={o.value} value={o.value}>
                         {o.label}
                       </NativeSelectOption>
@@ -1252,7 +1286,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                   />
                   <Input
                     className="h-7 w-36 text-sm"
-                    placeholder="Note (optional)"
+                    placeholder={ui("screen.60f5d305b71a06")}
                     value={editNote}
                     onChange={(e) => setEditNote(e.target.value)}
                     disabled={busy}
@@ -1285,9 +1319,9 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                         : "bg-red-500/15 text-red-600 dark:text-red-400"
                     }`}
                   >
-                    {r.action === "allow" ? "Allow" : "Block"}
+                    {r.action === "allow" ? ui("screen.ce7ef28b670ade") : ui("screen.bf33347e3c8572")}
                   </span>
-                  <span className="text-muted-foreground shrink-0 text-xs">{TASK_RULE_KIND_LABEL[r.kind]}</span>
+                  <span className="text-muted-foreground shrink-0 text-xs">{TASK_RULE_KIND_LABEL(ui)[r.kind]}</span>
                   <code className="bg-muted min-w-0 flex-1 truncate rounded px-1.5 py-0.5 text-xs">{r.pattern}</code>
                   {r.note && (
                     <span className="text-muted-foreground max-w-[120px] shrink-0 truncate text-xs">{r.note}</span>
@@ -1316,9 +1350,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
             )}
           </div>
         ) : (
-          <p className="text-muted-foreground text-sm">
-            No task-level rules yet. A matching "Block" rule prevents testing; "Allow" acts as a whitelist—once configured, this task may only test assets matching an allow rule (the whitelist is inactive when none are configured).
-          </p>
+          <p className="text-muted-foreground text-sm">{ui("screen.fc8a845b142807")}</p>
         )}
       </CardContent>
     </Card>

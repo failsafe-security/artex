@@ -82,7 +82,7 @@ type GoalSpec struct {
 // shares the rate limiter, gets recorded by llmrec, and participates in LLM
 // failover instead of quietly bypassing all three.
 //
-// desc is the task's free-text description (background: target scope / number of flags / rules of engagement, etc.).
+// desc is the task's free-text description (background: target scope / quantity requirements / rules of engagement, etc.).
 // It is fed alongside the goal so the decomposer no longer splits blind — the
 // prompt still forbids inventing anything the two texts don't state.
 //
@@ -140,7 +140,7 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	}
 	userMsg := "Task goal:\n" + goalText
 	if d := strings.TrimSpace(desc); d != "" {
-		userMsg += "\n\nTask description (background information; may include the target scope / number of flags / rules of engagement; for reference only, do not invent anything it does not mention):\n" + d
+		userMsg += "\n\nTask description (background information; may include the target scope / quantity requirements / rules of engagement; for reference only, do not invent anything it does not mention):\n" + d
 	}
 	// Use captureRun so every LLM step is emitted as an activity record (visible in
 	// the plan tab under the round-0 marker). Falls back gracefully when emit is nil.

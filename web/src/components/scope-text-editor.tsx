@@ -1,28 +1,29 @@
 "use client";
-
 import * as React from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { translateFixedUIText } from "@/i18n/fixed-ui-text";
+import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import type { ParsedCompanyScopeText } from "@/lib/company-scope";
 import type { CompanyScopeKind } from "@/lib/types";
 
-const SCOPE_KIND_LABELS: Record<CompanyScopeKind, string> = {
-  domain: "Domain",
+const SCOPE_KIND_LABELS = (ui: UITranslate): Record<CompanyScopeKind, string> => ({
+  domain: ui("screen.222952431147e5"),
   ip: "IP",
   cidr: "CIDR",
   icp: "ICP",
-  keyword: "Keyword",
-};
+  keyword: ui("screen.1f7f0db90f932d"),
+});
 
 export function ScopeTextEditor({
   id,
   value,
   onValueChange,
   parsed,
-  label = "Asset scope",
-  description = "One per line; automatically detects domains, IPs, CIDRs, ICP filings, and company keywords.",
+  label,
+  description,
 }: {
   id: string;
   value: string;
@@ -31,6 +32,12 @@ export function ScopeTextEditor({
   label?: string;
   description?: string;
 }) {
+  const { ui } = useUITranslation();
+
+  description ??= ui("screen.9dcd42554171df");
+
+  label ??= ui("screen.c3f497207f2e9c");
+
   const counts = React.useMemo(() => {
     const result = new Map<CompanyScopeKind, number>();
     for (const rule of parsed.rules) result.set(rule.kind, (result.get(rule.kind) ?? 0) + 1);
@@ -46,14 +53,17 @@ export function ScopeTextEditor({
         rows={8}
         value={value}
         aria-invalid={parsed.errors.length > 0}
-        placeholder={"example.com\n203.0.113.10\n198.51.100.0/24\nICP filing 12345678-1\nCompany name keyword"}
+        placeholder={ui("screen.5a89b5eb13c9d6")}
         className="min-h-36 resize-y font-mono text-sm"
         onChange={(event) => onValueChange(event.target.value)}
       />
       {parsed.rules.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
-          <span>Recognized {parsed.rules.length} entries</span>
-          {Object.entries(SCOPE_KIND_LABELS).map(([kind, kindLabel]) => {
+          <span>
+            {ui("screen.4d26bc13c4df88")}
+            {parsed.rules.length} {ui("screen.f004f1d84cf962")}
+          </span>
+          {Object.entries(SCOPE_KIND_LABELS(ui)).map(([kind, kindLabel]) => {
             const count = counts.get(kind as CompanyScopeKind) ?? 0;
             return count > 0 ? (
               <Badge key={kind} variant="secondary" className="font-mono tabular-nums">
@@ -67,10 +77,17 @@ export function ScopeTextEditor({
         <FieldError>
           {parsed.errors.slice(0, 5).map((item) => (
             <span key={`${item.line}-${item.error}`} className="block">
-              Line {item.line}: {item.error}
+              {ui("screen.af50a0fe2a50a3")}
+              {item.line} {ui("screen.a9e8c256cb932f")}
+              {translateFixedUIText(item.error, ui)}
             </span>
           ))}
-          {parsed.errors.length > 5 && <span className="block">And {parsed.errors.length - 5} more line errors</span>}
+          {parsed.errors.length > 5 && (
+            <span className="block">
+              {ui("screen.268ec6902063db")}
+              {parsed.errors.length - 5} {ui("screen.05527ba1b6850b")}
+            </span>
+          )}
         </FieldError>
       )}
     </Field>

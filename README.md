@@ -10,7 +10,7 @@ a hardened supply chain, and deployment controls.
 
 This repository exists because the prebuilt `tomicdd/artex` Docker image was
 found to contain an unauthenticated command-execution backdoor in November 2026.
-This build is compiled from the audited `v0.3.15` source tag and keeps upstream's
+This build is compiled from the reviewed `v0.3.32` source tag and keeps upstream's
 full runtime capabilities, including Node 22, Playwright, Chromium, and nmap.
 The compose file binds the console to localhost and does not publish the
 recording proxy.
@@ -171,7 +171,7 @@ cp -R web/out/. server/webui/dist/
 
 CGO_ENABLED=0 go build \
   -trimpath -buildvcs=false -tags embedui \
-  -ldflags="-buildid= -X main.version=v0.3.15-failsafe.3" \
+  -ldflags="-buildid= -X main.version=v0.3.32-failsafe.1" \
   -o artex ./cmd/artex
 ```
 
@@ -188,8 +188,9 @@ make verify
 
 This checks the known implant indicators (`verifyCaptcha`, `tomicdd`,
 `congdonglinux`), prints the binary SHA-256, and lists the image ID. See
-[`audit/artex-v0.3.15-audit.md`](audit/artex-v0.3.15-audit.md) for the full
-audit of this tag.
+[`audit/artex-v0.3.32-audit.md`](audit/artex-v0.3.32-audit.md) for the source
+review of this tag and [`audit/artex-v0.3.15-audit.md`](audit/artex-v0.3.15-audit.md) for
+the original build audit.
 
 ## Tests and continuous integration
 

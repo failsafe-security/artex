@@ -1,5 +1,4 @@
 "use client";
-
 import * as React from "react";
 
 import {
@@ -38,6 +37,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import { taskAssetSourceLabel } from "@/lib/task-assets";
@@ -56,13 +56,13 @@ const METHOD_COLOR: Record<string, string> = {
   PUT: "bg-amber-100 text-amber-700",
 };
 
-const TABS: { key: NewAssetType; label: string; icon: LucideIcon }[] = [
-  { key: "root_domain", label: "Root domains", icon: GlobeIcon },
+const TABS = (ui: UITranslate): { key: NewAssetType; label: string; icon: LucideIcon }[] => [
+  { key: "root_domain", label: ui("screen.bc208f697acff9"), icon: GlobeIcon },
   { key: "ip", label: "IP", icon: NetworkIcon },
-  { key: "subdomain", label: "Subdomains", icon: GlobeIcon },
-  { key: "app", label: "Apps", icon: SmartphoneIcon },
-  { key: "service", label: "Services", icon: LayoutTemplateIcon },
-  { key: "endpoint", label: "Endpoints", icon: LinkIcon },
+  { key: "subdomain", label: ui("screen.4b4788120c34db"), icon: GlobeIcon },
+  { key: "app", label: ui("screen.63c73c4730f447"), icon: SmartphoneIcon },
+  { key: "service", label: ui("screen.ec309ab207ef7f"), icon: LayoutTemplateIcon },
+  { key: "endpoint", label: ui("screen.c80d519245a7e8"), icon: LinkIcon },
 ];
 
 function firstText(values: Array<string | undefined>, fallback: string): string {
@@ -132,21 +132,26 @@ function Chips({ items, mono }: { items: string[]; mono?: boolean }) {
 }
 
 function SourceCell({ asset }: { asset: Asset }) {
+  const { ui } = useUITranslation();
+
   const source = firstText([asset.task_source], "legacy");
-  const summary = firstText([asset.task_source_summary], "Migrated from a historical task asset link; no further source details available");
+  const summary = firstText([asset.task_source_summary], ui("screen.cbad47cba1e374"));
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant="outline" className="max-w-28 shrink-0 font-normal">
-          <span className="truncate">{taskAssetSourceLabel(source)}</span>
+          <span className="truncate">{taskAssetSourceLabel(source, ui)}</span>
         </Badge>
       </TooltipTrigger>
       <TooltipContent side="left" align="start" className="max-w-sm">
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="font-medium">{taskAssetSourceLabel(source)}</span>
+          <span className="font-medium">{taskAssetSourceLabel(source, ui)}</span>
           <span className="[overflow-wrap:anywhere]">{summary}</span>
           {asset.task_source_node_id ? (
-            <span className="font-mono opacity-80">Source node #{asset.task_source_node_id}</span>
+            <span className="font-mono opacity-80">
+              {ui("screen.cfadf0ecee01f2")}
+              {asset.task_source_node_id}
+            </span>
           ) : null}
         </div>
       </TooltipContent>
@@ -173,6 +178,8 @@ function AssetCard({
   size: number;
   total: number;
 }) {
+  const { ui } = useUITranslation();
+
   const rows = React.Children.toArray(children);
   const pageCount = Math.max(1, Math.ceil(total / size));
   const start = total === 0 ? 0 : page * size + 1;
@@ -192,7 +199,7 @@ function AssetCard({
     tableRows = (
       <TableRow>
         <TableCell colSpan={cols.length} className="py-10 text-center text-muted-foreground text-sm">
-          No test assets in this category
+          {ui("screen.b75b7beeea1cbf")}
         </TableCell>
       </TableRow>
     );
@@ -227,7 +234,7 @@ function AssetCard({
               <SelectGroup>
                 {PAGE_SIZES.map((value) => (
                   <SelectItem key={value} value={String(value)}>
-                    {value} / page
+                    {value} {ui("screen.785e3cd53901f4")}
                   </SelectItem>
                 ))}
               </SelectGroup>
@@ -243,7 +250,7 @@ function AssetCard({
                 size="icon-sm"
                 disabled={page <= 0}
                 onClick={() => onPage(Math.max(0, page - 1))}
-                aria-label="Previous page"
+                aria-label={ui("screen.c9b9ae7a61444a")}
               >
                 <ChevronLeftIcon />
               </Button>
@@ -255,7 +262,7 @@ function AssetCard({
                 size="icon-sm"
                 disabled={page + 1 >= pageCount}
                 onClick={() => onPage(Math.min(pageCount - 1, page + 1))}
-                aria-label="Next page"
+                aria-label={ui("screen.8a8542f6964852")}
               >
                 <ChevronRightIcon />
               </Button>
@@ -278,6 +285,8 @@ function AddTaskAssetsSheet({
   open: boolean;
   taskId: string;
 }) {
+  const { ui } = useUITranslation();
+
   const [scopeText, setScopeText] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText]);
@@ -293,11 +302,11 @@ function AddTaskAssetsSheet({
     try {
       const result = await api.registerTaskAssetScopes(taskId, parsedScope.rules);
       const assetSummary = result.assets_linked + result.assets_existing;
-      toast.success(`Registered ${result.requested} scopes, linked ${assetSummary} domain/IP assets`);
+      toast.success(ui("screen.787156bd3645a3", { v0: result.requested, v1: assetSummary }));
       onAttached();
       onOpenChange(false);
     } catch (reason) {
-      toast.error(`Failed to add: ${String((reason as Error)?.message ?? reason)}`);
+      toast.error(ui("screen.cc9d52cbd65a7b", { v0: String((reason as Error)?.message ?? reason) }));
     } finally {
       setSaving(false);
     }
@@ -307,11 +316,8 @@ function AddTaskAssetsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>Add test assets</SheetTitle>
-          <SheetDescription>
-            Enter the test scope directly. Domains and IPs create or reuse global assets; CIDRs, ICP records,
-            and keywords are passed to the agent as scope context.
-          </SheetDescription>
+          <SheetTitle>{ui("screen.c4f675a491e4b9")}</SheetTitle>
+          <SheetDescription>{ui("screen.4fc437dbed9daa")}</SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
           <ScopeTextEditor
@@ -319,20 +325,21 @@ function AddTaskAssetsSheet({
             value={scopeText}
             onValueChange={setScopeText}
             parsed={parsedScope}
-            label="Test assets and scope"
-            description="One per line; domains, IPs, CIDRs, ICP records, and keywords are detected automatically."
+            label={ui("screen.2effa559734919")}
+            description={ui("screen.65bc0f45993c04")}
           />
         </div>
         <SheetFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            Cancel
+            {ui("screen.2cd0f3be8738a8")}
           </Button>
           <Button
             onClick={() => void attach()}
             disabled={saving || parsedScope.rules.length === 0 || parsedScope.errors.length > 0}
           >
             {saving ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
-            Register {parsedScope.rules.length > 0 ? parsedScope.rules.length : ""}
+            {ui("screen.3cf1e4dc9adcb8")}
+            {parsedScope.rules.length > 0 ? parsedScope.rules.length : ""} {ui("screen.f004f1d84cf962")}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -341,6 +348,8 @@ function AddTaskAssetsSheet({
 }
 
 export function AssetsTab({ taskId }: { taskId: string }) {
+  const { ui, liveUI } = useUITranslation();
+
   const [rows, setRows] = React.useState<Asset[]>([]);
   const [total, setTotal] = React.useState(0);
   const [counts, setCounts] = React.useState<Record<string, number>>({});
@@ -405,7 +414,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
           setRows([]);
           setTotal(0);
         } else {
-          toast.error(`Failed to load task assets: ${message}`);
+          toast.error(liveUI("screen.b4289647e26c27", { v0: message }));
         }
       } finally {
         if (active && assetsRequestRef.current === request) {
@@ -422,7 +431,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       clearTimeout(debounce);
       clearInterval(timer);
     };
-  }, [page, query, refreshKey, size, tab, taskId]);
+  }, [page, query, refreshKey, size, tab, taskId, liveUI]);
 
   React.useEffect(() => {
     const maxPage = Math.max(0, Math.ceil(total / size) - 1);
@@ -439,11 +448,11 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     setRemoving(true);
     try {
       await api.detachTaskAsset(taskId, removeTarget.id);
-      toast.success(`Removed ${assetLabel(removeTarget)} from the current task`);
+      toast.success(ui("screen.5c8434e971a0b8", { v0: assetLabel(removeTarget) }));
       setRemoveTarget(null);
       refresh();
     } catch (reason) {
-      toast.error(`Failed to remove: ${String((reason as Error)?.message ?? reason)}`);
+      toast.error(ui("screen.9e0adb4df22f5d", { v0: String((reason as Error)?.message ?? reason) }));
     } finally {
       setRemoving(false);
     }
@@ -454,15 +463,15 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       variant="ghost"
       size="icon-sm"
       onClick={() => setRemoveTarget(asset)}
-      aria-label={`Remove asset ${assetLabel(asset)} from task`}
-      title="Remove from task"
+      aria-label={ui("screen.72f1e881eb2a02", { v0: assetLabel(asset) })}
+      title={ui("screen.b3bdc5bee6f1e5")}
     >
       <Trash2Icon />
     </Button>
   );
 
   const commonCardProps = { loaded, onPage: setPage, onSize: setSize, page, size, total };
-  const totalAll = TABS.reduce((sum, item) => sum + (counts[item.key] ?? 0), 0);
+  const totalAll = TABS(ui).reduce((sum, item) => sum + (counts[item.key] ?? 0), 0);
 
   const searchBox = (
     <AssetDslSearch
@@ -478,12 +487,15 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-medium text-sm">Test assets</h2>
-          <p className="text-muted-foreground text-xs">{totalAll} assets linked to this task</p>
+          <h2 className="font-medium text-sm">{ui("screen.e3a1dbbaefc3d7")}</h2>
+          <p className="text-muted-foreground text-xs">
+            {ui("screen.dd4503e875e58b")}
+            {totalAll} {ui("screen.a5670ed30b06da")}
+          </p>
         </div>
         <Button size="sm" onClick={() => setAddOpen(true)}>
           <PlusIcon data-icon="inline-start" />
-          Add test assets
+          {ui("screen.c4f675a491e4b9")}
         </Button>
       </div>
 
@@ -494,7 +506,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       >
         <div className="overflow-x-auto overflow-y-hidden">
           <TabsList className="w-max">
-            {TABS.map((item) => (
+            {TABS(ui).map((item) => (
               <TabsTrigger key={item.key} value={item.key}>
                 <item.icon data-icon="inline-start" />
                 {item.label}
@@ -507,7 +519,15 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         {searchBox}
 
         <TabsContent value="root_domain" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["Domain", "ICP record", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard
+            cols={[
+              ui("screen.222952431147e5"),
+              ui("screen.b49f6a22e68943"),
+              ui("screen.a488e93d69cc12"),
+              ui("screen.ed31fbb483ee1b"),
+            ]}
+            {...commonCardProps}
+          >
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="font-medium font-mono text-xs">{asset.domain}</TableCell>
@@ -522,7 +542,17 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="ip" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["IP", "C segment", "Bound domains", "Open ports", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard
+            cols={[
+              "IP",
+              ui("screen.ace9cc9aa062fe"),
+              ui("screen.dd799f925f944f"),
+              ui("screen.b4de56b75bf521"),
+              ui("screen.a488e93d69cc12"),
+              ui("screen.ed31fbb483ee1b"),
+            ]}
+            {...commonCardProps}
+          >
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="font-medium font-mono text-xs">{asset.ip}</TableCell>
@@ -548,7 +578,17 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="subdomain" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["Domain", "Root domain", "Record type", "Record value", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard
+            cols={[
+              ui("screen.222952431147e5"),
+              ui("screen.bc208f697acff9"),
+              ui("screen.d45e6a43ac7291"),
+              ui("screen.5632a6a4e5429f"),
+              ui("screen.a488e93d69cc12"),
+              ui("screen.ed31fbb483ee1b"),
+            ]}
+            {...commonCardProps}
+          >
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="font-medium font-mono text-xs">{asset.domain}</TableCell>
@@ -567,7 +607,18 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="app" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["App", "Address", "Category", "Title", "Fingerprint", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard
+            cols={[
+              ui("screen.63c73c4730f447"),
+              ui("screen.37aac5b4e639b9"),
+              ui("screen.515559957fd3ac"),
+              ui("screen.c3405f8c7d9d39"),
+              ui("screen.0d6a14a9ab254e"),
+              ui("screen.a488e93d69cc12"),
+              ui("screen.ed31fbb483ee1b"),
+            ]}
+            {...commonCardProps}
+          >
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="max-w-48 truncate font-medium text-xs">{asset.app_name || "—"}</TableCell>
@@ -590,7 +641,19 @@ export function AssetsTab({ taskId }: { taskId: string }) {
 
         <TabsContent value="service" className="mt-0 flex min-h-0 flex-1 flex-col">
           <AssetCard
-            cols={["Address / service", "Status code", "Title", "Response length", "Fingerprint", "Auth", "Source", "Actions"]}
+            cols={[
+              ui("screen.bad0e733662dba"),
+              ui("screen.222952431147e5"),
+              "IP",
+              ui("screen.e71ac32b544b0e"),
+              ui("screen.06f7d73412128f"),
+              ui("screen.c3405f8c7d9d39"),
+              ui("screen.71150dc5f9bf29"),
+              ui("screen.0d6a14a9ab254e"),
+              ui("screen.d2d648bd1c94b7"),
+              ui("screen.a488e93d69cc12"),
+              ui("screen.ed31fbb483ee1b"),
+            ]}
             {...commonCardProps}
           >
             {rows.map((asset) => {
@@ -603,6 +666,11 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                   <TableCell className="max-w-xs truncate font-mono text-xs" title={address}>
                     {address || "—"}
                   </TableCell>
+                  <TableCell className="max-w-48 truncate font-mono text-xs" title={asset.domain}>
+                    {asset.domain || "—"}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap font-mono text-xs">{asset.ip || "—"}</TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">{asset.port ?? "—"}</TableCell>
                   <TableCell>
                     {asset.status_code != null ? (
                       <span
@@ -631,7 +699,9 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                             className="inline-flex items-center gap-1 text-[11px]"
                           >
                             <KeyRoundIcon className="size-3 text-muted-foreground" />
-                            <span className="font-mono">{item.type || item.username || "Auth"}</span>
+                            <span className="font-mono">
+                              {item.type || item.username || ui("screen.d2d648bd1c94b7")}
+                            </span>
                           </span>
                         );
                       })
@@ -648,7 +718,16 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="endpoint" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["Method", "Full URL", "Params", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard
+            cols={[
+              ui("screen.22b9f0b6621280"),
+              ui("screen.cfd721ac9e2819"),
+              ui("screen.9634fb0832be62"),
+              ui("screen.a488e93d69cc12"),
+              ui("screen.ed31fbb483ee1b"),
+            ]}
+            {...commonCardProps}
+          >
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="w-16">
@@ -681,14 +760,14 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       <AlertDialog open={Boolean(removeTarget)} onOpenChange={(open) => !open && !removing && setRemoveTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove from current task?</AlertDialogTitle>
+            <AlertDialogTitle>{ui("screen.29b4b3870f0ba9")}</AlertDialogTitle>
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
-              {removeTarget ? `Remove "${assetLabel(removeTarget)}" from the current task's test assets.` : ""}
-              Global assets, linked traffic, and historical blackboard anchors are kept.
+              {removeTarget ? ui("screen.a36eec4b1d6084", { v0: assetLabel(removeTarget) }) : ""}
+              {ui("screen.5177f3f1ef71c5")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={removing}>{ui("screen.2cd0f3be8738a8")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={removing}
@@ -698,7 +777,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
               }}
             >
               {removing ? <Spinner data-icon="inline-start" /> : <Trash2Icon data-icon="inline-start" />}
-              {removing ? "Removing" : "Remove"}
+              {removing ? ui("screen.6889702382140a") : ui("screen.ff27eec8d046cc")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

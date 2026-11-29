@@ -52,6 +52,8 @@ func builtinToolsByAgent() map[string][]actool.CoreTool {
 		// auto binds finding reporting + asset management tools by default; other domain tools can be enabled in the UI as needed.
 		// New databases get this from the seed; old databases are migrated by seedAutoDefaultBindings.
 		"auto": {ts.addFinding(), ts.insertAssets(), ts.addCompanyScope(), ts.listAssets(), ts.listCompanies()},
+		// asset_mapper reads the asset store read-only, for asset mapping and topology explanation.
+		"asset_mapper": {ts.listAssets(), ts.listCompanies()},
 		// pentest (the standalone pentest agent) binds by default: list assets / insert assets / report findings / list findings / list companies.
 		// New databases get this from the seed; old databases are migrated by seedPentestDefaultBindings.
 		"pentest": {ts.listAssets(), ts.insertAssets(), ts.addFinding(), ts.listFindings(), ts.listCompanies()},
@@ -76,7 +78,7 @@ var defaultUnbound = map[string]bool{"goal_met": true}
 // Agents is the union; tools in defaultUnbound are forced to have empty bindings.
 func BuiltinToolSeeds() []ToolSeed {
 	byAgent := builtinToolsByAgent()
-	order := []string{"mainagent", "goals", "planner", "worker", "auto", "pentest"}
+	order := []string{"mainagent", "goals", "planner", "worker", "auto", "asset_mapper", "pentest"}
 
 	type acc struct {
 		tool   actool.CoreTool

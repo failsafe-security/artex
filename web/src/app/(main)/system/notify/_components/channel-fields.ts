@@ -7,12 +7,12 @@
 // Display names and descriptions for channel kinds. They live on the frontend because
 // they only affect copy; the backend need not know about them.
 export const KIND_LABEL: Record<string, string> = {
-  dingtalk: "DingTalk",
-  feishu: "Feishu",
-  wecom: "WeCom",
-  webhook: "Generic webhook",
+  dingtalk: "notify.kinds.dingtalk",
+  feishu: "notify.kinds.feishu",
+  wecom: "notify.kinds.wecom",
+  webhook: "notify.kinds.webhook",
   telegram: "Telegram",
-  email: "Email",
+  email: "notify.kinds.email",
 };
 
 // Config field definitions for each channel.
@@ -37,56 +37,63 @@ export const CHANNEL_FIELDS: Record<string, FieldDef[]> = {
   dingtalk: [
     {
       key: "webhook",
-      label: "Webhook URL",
+      label: "notify.fields.webhook",
       kind: "text",
       placeholder: "https://oapi.dingtalk.com/robot/send?access_token=...",
     },
     {
       key: "secret",
-      label: "Signing secret",
+      label: "notify.fields.signingSecret",
       kind: "password",
-      help: "Fill in when the bot's security setting is \"Sign\"; leave blank for \"Custom keyword\" or no security setting",
+      help: "notify.fields.dingtalkSecretHelp",
     },
   ],
   feishu: [
     {
       key: "webhook",
-      label: "Webhook URL",
+      label: "notify.fields.webhook",
       kind: "text",
       placeholder: "https://open.feishu.cn/open-apis/bot/v2/hook/...",
     },
-    { key: "secret", label: "Signature verification secret", kind: "password", help: "Fill in when the bot has \"Signature verification\" enabled; otherwise leave blank" },
+    {
+      key: "secret",
+      label: "notify.fields.verificationSecret",
+      kind: "password",
+      help: "notify.fields.feishuSecretHelp",
+    },
   ],
   wecom: [
     {
       key: "webhook",
-      label: "Webhook URL",
+      label: "notify.fields.webhook",
       kind: "text",
       placeholder: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
     },
   ],
   webhook: [
-    { key: "url", label: "Target URL", kind: "text", placeholder: "https://your-endpoint.example.com/hook" },
+    {
+      key: "url",
+      label: "notify.fields.targetUrl",
+      kind: "text",
+      placeholder: "https://your-endpoint.example.com/hook",
+    },
     {
       key: "method",
-      label: "Request method",
+      label: "notify.fields.method",
       kind: "select",
       options: [
-        { value: "POST", label: "POST (with body)" },
-        { value: "PUT", label: "PUT (with body)" },
-        { value: "PATCH", label: "PATCH (with body)" },
-        { value: "GET", label: "GET (no body)" },
+        { value: "POST", label: "notify.fields.post" },
+        { value: "PUT", label: "notify.fields.put" },
+        { value: "PATCH", label: "notify.fields.patch" },
+        { value: "GET", label: "notify.fields.get" },
       ],
     },
-    { key: "headers", label: "Custom headers", kind: "kv", help: "One KEY=VALUE per line, e.g. Authorization=Bearer xxx" },
+    { key: "headers", label: "notify.fields.headers", kind: "kv", help: "notify.fields.headersHelp" },
     {
       key: "body_template",
-      label: "Request body template",
+      label: "notify.fields.bodyTemplate",
       kind: "textarea",
-      help:
-        "Leave blank to use the built-in default template. Variables: {{.Title}} {{.Batch}} {{.Count}} {{.HomeURL}} {{.SentAt}}," +
-        " plus .Name/.VulnClass/.Severity/.Summary/.Assets/.DetailURL/.StatusLabel under range .Items." +
-        " For inserted strings use {{json .Xxx}} rather than {{.Xxx}}, otherwise quotes in titles break the JSON.",
+      help: "notify.fields.bodyTemplateHelp",
     },
   ],
   telegram: [
@@ -94,35 +101,35 @@ export const CHANNEL_FIELDS: Record<string, FieldDef[]> = {
     { key: "chat_id", label: "Chat ID", kind: "text", placeholder: "-1001234567890" },
     {
       key: "base_url",
-      label: "API URL",
+      label: "notify.fields.apiUrl",
       kind: "text",
       placeholder: "https://api.telegram.org",
-      help: "Leave blank to use the official URL; fill in when using a self-hosted Bot API proxy",
+      help: "notify.fields.apiUrlHelp",
     },
   ],
   email: [
-    { key: "host", label: "SMTP server", kind: "text", placeholder: "smtp.example.com" },
+    { key: "host", label: "notify.fields.smtpHost", kind: "text", placeholder: "smtp.example.com" },
     {
       key: "port",
-      label: "Port",
+      label: "notify.fields.port",
       kind: "number",
       placeholder: "587",
-      help: "587 uses STARTTLS; for 465 turn on \"Implicit TLS\"",
+      help: "notify.fields.portHelp",
     },
-    { key: "username", label: "Username", kind: "text" },
-    { key: "password", label: "Password / app code", kind: "password" },
-    { key: "from", label: "From", kind: "text", placeholder: "artex@example.com" },
-    { key: "to", label: "To", kind: "list", help: "Separate multiple addresses with commas" },
-    { key: "tls", label: "Implicit TLS", kind: "switch", help: "On for port 465; keep off for 587 (STARTTLS is automatic)" },
+    { key: "username", label: "notify.fields.username", kind: "text" },
+    { key: "password", label: "notify.fields.password", kind: "password" },
+    { key: "from", label: "notify.fields.from", kind: "text", placeholder: "artex@example.com" },
+    { key: "to", label: "notify.fields.to", kind: "list", help: "notify.fields.toHelp" },
+    { key: "tls", label: "notify.fields.tls", kind: "switch", help: "notify.fields.tlsHelp" },
   ],
 };
 
 export const SEVERITY_OPTIONS = [
-  { value: "", label: "Any" },
-  { value: "low", label: "Low and above" },
-  { value: "medium", label: "Medium and above" },
-  { value: "high", label: "High and above" },
-  { value: "critical", label: "Critical only" },
+  { value: "", label: "notify.severity.any" },
+  { value: "low", label: "notify.severity.low" },
+  { value: "medium", label: "notify.severity.medium" },
+  { value: "high", label: "notify.severity.high" },
+  { value: "critical", label: "notify.severity.critical" },
 ];
 
 export type ChannelForm = {

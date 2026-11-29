@@ -1,5 +1,4 @@
 "use client";
-
 import * as React from "react";
 
 import { RotateCcwIcon } from "lucide-react";
@@ -17,6 +16,7 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
 import type { FindingRetest } from "@/lib/types";
 
@@ -30,6 +30,8 @@ interface FindingRetestDialogProps {
 // Mounted only while open; notes are cleared on close. The list and detail views
 // share the submit lock and error handling, and stay on the current page after starting.
 export function FindingRetestDialog({ findingId, findingName, onClose, onStarted }: FindingRetestDialogProps) {
+  const { ui } = useUITranslation();
+
   const notesId = React.useId();
   const [notes, setNotes] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -43,9 +45,9 @@ export function FindingRetestDialog({ findingId, findingName, onClose, onStarted
       const result = await api.startFindingRetest(findingId, notes.trim());
       onStarted?.(result.retest);
       onClose();
-      toast.success(result.created ? "Retest started, click \"Retesting\" to view the session" : "This finding is already being retested; you can view the existing session");
+      toast.success(result.created ? ui("screen.60adc11c294105") : ui("screen.1d73b9628a941b"));
     } catch (e) {
-      toast.error(`Failed to start retest: ${(e as Error).message}`);
+      toast.error(ui("screen.8b2b9edd798af0", { v0: (e as Error).message }));
     } finally {
       submitLock.current = false;
       setSubmitting(false);
@@ -56,17 +58,18 @@ export function FindingRetestDialog({ findingId, findingName, onClose, onStarted
     <Dialog open onOpenChange={(open) => !open && !submitLock.current && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Retest finding #{findingId}</DialogTitle>
+          <DialogTitle>
+            {ui("screen.976c10fe5ad514")}
+            {findingId}
+          </DialogTitle>
           <DialogDescription className="break-words">
             {findingName ? <span className="mb-2 block">{findingName}</span> : null}
-            The retest agent reads the original evidence and test constraints and runs targeted
-            verification in a separate session. If the retest completes successfully and confirms
-            the fix, the finding status automatically changes to "Fixed"; other outcomes keep the original status.
+            {ui("screen.39b09de34d48d0")}
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <Field data-disabled={submitting}>
-            <FieldLabel htmlFor={notesId}>Additional notes (optional)</FieldLabel>
+            <FieldLabel htmlFor={notesId}>{ui("screen.a3305e1c352d2b")}</FieldLabel>
             <Textarea
               id={notesId}
               value={notes}
@@ -74,18 +77,18 @@ export function FindingRetestDialog({ findingId, findingName, onClose, onStarted
               rows={4}
               disabled={submitting}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="For example: verify the original endpoint with the original test account; the fix was released in v2."
+              placeholder={ui("screen.56d766afae8548")}
             />
-            <FieldDescription>Optionally include the fix version, test conditions, or current limitations.</FieldDescription>
+            <FieldDescription>{ui("screen.3bf59b391a3ef5")}</FieldDescription>
           </Field>
         </FieldGroup>
         <DialogFooter>
           <Button variant="outline" disabled={submitting} onClick={onClose}>
-            Cancel
+            {ui("screen.2cd0f3be8738a8")}
           </Button>
           <Button disabled={submitting} onClick={() => void start()}>
             {submitting ? <Spinner data-icon="inline-start" /> : <RotateCcwIcon data-icon="inline-start" />}
-            {submitting ? "Creating…" : "Start retest"}
+            {submitting ? ui("screen.7c0305bc0ce607") : ui("screen.039508eca132be")}
           </Button>
         </DialogFooter>
       </DialogContent>

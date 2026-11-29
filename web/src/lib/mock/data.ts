@@ -58,8 +58,14 @@ export const tasks: Task[] = [
     description: "External penetration test of the Acme website and admin console (acme.com)",
     goal: "Gain admin access to the acme.com console and confirm that sensitive user data can be read.",
     status: "running",
+    worker_count: 0,
+    worker_actual_count: 3,
+    worker_target_count: 3,
     created_at: T("2026-07-24T09:12:00Z"),
     created_unix: 1785489120,
+    active_run_seconds: 28800,
+    run_segment_started_unix: 1785643102,
+    run_seconds: 28800,
     last_activity: T("2026-07-26T03:58:22Z"),
     last_activity_unix: 1785643102,
     paused: false,
@@ -84,8 +90,14 @@ export const tasks: Task[] = [
     description: "Authorization and injection testing on api.acme.com",
     goal: "Assess IDOR and injection risks in the api.acme.com order and user APIs.",
     status: "running",
+    worker_count: 0,
+    worker_actual_count: 3,
+    worker_target_count: 3,
     created_at: T("2026-07-25T14:05:00Z"),
     created_unix: 1785592500,
+    active_run_seconds: 14400,
+    run_segment_started_unix: 1785642010,
+    run_seconds: 14400,
     last_activity: T("2026-07-26T03:40:10Z"),
     last_activity_unix: 1785642010,
     paused: false,
@@ -110,8 +122,14 @@ export const tasks: Task[] = [
     description: "shop.acme.com payment and order flow",
     goal: "Assess authorization flaws, amount tampering, and race conditions in the payment and order APIs.",
     status: "paused",
+    worker_count: 0,
+    worker_actual_count: 3,
+    worker_target_count: 3,
     created_at: T("2026-07-22T08:30:00Z"),
     created_unix: 1785313800,
+    active_run_seconds: 21600,
+    run_segment_started_unix: 0,
+    run_seconds: 21600,
     last_activity: T("2026-07-23T18:40:10Z"),
     last_activity_unix: 1785436810,
     paused: true,
@@ -135,8 +153,14 @@ export const tasks: Task[] = [
     description: "External exposure reconnaissance (VPN / edge services)",
     goal: "Identify exploitable internet-facing edge services on acme.com.",
     status: "done",
+    worker_count: 0,
+    worker_actual_count: 0,
+    worker_target_count: 3,
     created_at: T("2026-07-18T08:00:00Z"),
     created_unix: 1784966400,
+    active_run_seconds: 86400,
+    run_segment_started_unix: 0,
+    run_seconds: 86400,
     completed_at: T("2026-07-20T22:11:00Z"),
     completed_unix: 1785190260,
     last_activity: T("2026-07-20T22:11:00Z"),
@@ -178,7 +202,8 @@ export const taskTemplates: TaskTemplate[] = [
   {
     id: 1,
     name: "External web penetration test",
-    description: "Black-box penetration test of the target's internet-facing surface, covering sites, APIs, and common admin entry points.",
+    description:
+      "Black-box penetration test of the target's internet-facing surface, covering sites, APIs, and common admin entry points.",
     goal: "Identify and validate security issues that could cause unauthorized access, sensitive data leakage, or server compromise.",
     created_at: T("2026-07-20T08:00:00Z"),
     updated_at: T("2026-07-25T08:00:00Z"),
@@ -595,7 +620,8 @@ export const findings: Finding[] = [
     report:
       '## Summary\n\nThe `q` parameter of `www.acme.com/search` is vulnerable to **error-based SQL injection** (MSSQL), allowing an attacker to read the database version, schema, and sensitive data.\n\n## Impact\n\n- The schema and user/order data of the `acme_prod` database can be read\n- Error output makes exploitation quick to build; high risk\n\n## Steps to reproduce\n\n1. Trigger the error-based injection:\n\n```\nGET /search?q=1\' AND 1=CONVERT(int,@@version)--\n```\n\n2. The response echoes an MSSQL version error, confirming injection\n3. Enumerate databases: `sqlmap -u "https://www.acme.com/search?q=1" --dbs`\n\n## Remediation\n\n- Switch entirely to parameterized queries/prepared statements; never concatenate strings\n- Disable detailed error output in production\n- Apply least privilege to the database account and disable dangerous extensions such as `xp_cmdshell`\n',
     summary: "The q parameter of www.acme.com/search is vulnerable to error-based SQL injection",
-    evidence: "GET /search?q=1' AND 1=CONVERT(int,@@version)-- → returns an MSSQL version error and exposes the schema.",
+    evidence:
+      "GET /search?q=1' AND 1=CONVERT(int,@@version)-- → returns an MSSQL version error and exposes the schema.",
     intent_id: "i-2",
     task_id: "t-acme-web",
     task_description: "External penetration test of the Acme website and admin console",
@@ -608,7 +634,8 @@ export const findings: Finding[] = [
     severity: "high",
     status: "pending",
     summary: "api.acme.com/v1/orders?id= allows reading other users' orders without authorization",
-    evidence: "Changing id=1001 to id=1002 returns another user's order (including shipping address and phone number) with no ownership check.",
+    evidence:
+      "Changing id=1001 to id=1002 returns another user's order (including shipping address and phone number) with no ownership check.",
     intent_id: "i-5",
     task_id: "t-acme-api",
     task_description: "Authorization and injection testing on api.acme.com",
@@ -621,7 +648,8 @@ export const findings: Finding[] = [
     severity: "high",
     status: "pending",
     summary: "API JWT uses a weak key and can be brute-forced offline and forged",
-    evidence: "HS256 with the key 'secret'; john cracks it in 5 seconds → any sub can be forged for privilege escalation.",
+    evidence:
+      "HS256 with the key 'secret'; john cracks it in 5 seconds → any sub can be forged for privilege escalation.",
     task_id: "t-acme-api",
     task_description: "Authorization and injection testing on api.acme.com",
     ts: T("2026-07-26T03:02:00Z"),
@@ -645,7 +673,8 @@ export const findings: Finding[] = [
     severity: "medium",
     status: "pending",
     summary: "www.acme.com exposes its .git directory, allowing source code recovery",
-    evidence: "GET /.git/HEAD → 200; git-dumper recovers the backend source and comments containing database connection strings.",
+    evidence:
+      "GET /.git/HEAD → 200; git-dumper recovers the backend source and comments containing database connection strings.",
     task_id: "t-acme-web",
     task_description: "External penetration test of the Acme website and admin console",
     ts: T("2026-07-25T20:30:00Z"),
@@ -718,7 +747,8 @@ export const findings: Finding[] = [
     severity: "high",
     status: "pending",
     summary: "Hardcoded database credentials sa/Acme@2021 in leaked source",
-    evidence: "git-dumper recovered www.acme.com/.git and produced config.php with a plaintext DB password, later confirmed reusable on the internal network.",
+    evidence:
+      "git-dumper recovered www.acme.com/.git and produced config.php with a plaintext DB password, later confirmed reusable on the internal network.",
     intent_id: "ig",
     task_id: "t-acme-web",
     task_description: "External penetration test of the Acme website and admin console",
@@ -762,7 +792,8 @@ export const findings: Finding[] = [
     severity: "medium",
     status: "pending",
     summary: "The DMZ host has a second NIC directly connected to the internal network, so segmentation fails",
-    evidence: "The second NIC of dmz-web01 is on 10.10.10.0/24, allowing direct access from the DMZ to the domain controller, file server, and Jenkins, bypassing network segmentation.",
+    evidence:
+      "The second NIC of dmz-web01 is on 10.10.10.0/24, allowing direct access from the DMZ to the domain controller, file server, and Jenkins, bypassing network segmentation.",
     intent_id: "i9",
     task_id: "t-acme-web",
     task_description: "External penetration test of the Acme website and admin console",
@@ -789,7 +820,8 @@ export const findings: Finding[] = [
     severity: "high",
     status: "pending",
     summary: "The domain service account svc_sql is Kerberoastable and has a weak password",
-    evidence: "GetUserSPNs requested a TGS for svc_sql; hashcat -m 13100 cracked Sql@2020 offline. The account belongs to the SQL admin group.",
+    evidence:
+      "GetUserSPNs requested a TGS for svc_sql; hashcat -m 13100 cracked Sql@2020 offline. The account belongs to the SQL admin group.",
     intent_id: "i12",
     task_id: "t-acme-web",
     task_description: "External penetration test of the Acme website and admin console",
@@ -1070,7 +1102,10 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
     {
       id: "fa6",
       type: "fact",
-      payload: P({ summary: "The foothold's second NIC connects directly to the internal network 10.10.10.0/24 (crossing the DMZ boundary)" }),
+      payload: P({
+        summary:
+          "The foothold's second NIC connects directly to the internal network 10.10.10.0/24 (crossing the DMZ boundary)",
+      }),
       priority: 0,
       state: "open",
       origin: "work#9",
@@ -1079,7 +1114,10 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
     {
       id: "fa7",
       type: "fact",
-      payload: P({ summary: "Internal hosts alive: 10.10.10.10 DC01 (domain controller) / 10.10.10.5 FS01 (SMB) / 10.10.10.20 JENKINS" }),
+      payload: P({
+        summary:
+          "Internal hosts alive: 10.10.10.10 DC01 (domain controller) / 10.10.10.5 FS01 (SMB) / 10.10.10.20 JENKINS",
+      }),
       priority: 0,
       state: "open",
       origin: "work#9",
@@ -1097,7 +1135,9 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
     {
       id: "fa9",
       type: "fact",
-      payload: P({ summary: "Exported the plaintext password of domain account acme\\svc_deploy from the Jenkins credential store" }),
+      payload: P({
+        summary: "Exported the plaintext password of domain account acme\\svc_deploy from the Jenkins credential store",
+      }),
       priority: 0,
       state: "open",
       origin: "work#11",
@@ -1162,7 +1202,9 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
     {
       id: "fiPriv",
       type: "finding",
-      payload: P({ summary: "Local privilege escalation to root on the DMZ foothold (sudo NOPASSWD misconfiguration)" }),
+      payload: P({
+        summary: "Local privilege escalation to root on the DMZ foothold (sudo NOPASSWD misconfiguration)",
+      }),
       priority: 0,
       state: "confirmed",
       origin: "work#8",
@@ -1301,14 +1343,20 @@ export const frontier: TaskNode[] = explorationGraph.nodes.filter(
 export const activity: Activity[] = [
   // planner — the full decision chain per round: read state → pull worker output for comparison → judge goals → add_intent to dispatch directions
   // ── Round 0 · Goal decomposition and first intents (2026-07-24 09:12) ──
-  { seq: 1000, worker: "planner", ts: T("2026-07-24T09:12:10Z"), kind: "round", summary: "Round 0 · Goal decomposition" },
+  {
+    seq: 1000,
+    worker: "planner",
+    ts: T("2026-07-24T09:12:10Z"),
+    kind: "round",
+    summary: "Round 0 · Goal decomposition",
+  },
   {
     seq: 1001,
     worker: "planner",
     ts: T("2026-07-24T09:12:25Z"),
     kind: "thinking",
     summary:
-      "graph_overview: the goals layer has already decomposed g1 \"Gain admin access to the acme.com console\" and g2 \"Read sensitive user data\", both open; facts=0 and recent_facts is empty (the graph is essentially blank, no worker has produced anything yet). In-scope assets are only the root domain acme.com plus one /24. Initial attack surface: five entry points — www / admin / api / shop / vpn. There are no facts in the graph, so I can only do a very lightweight read-only probe to make the initial intents concrete; I must never do the work inside the plan.",
+      'graph_overview: the goals layer has already decomposed g1 "Gain admin access to the acme.com console" and g2 "Read sensitive user data", both open; facts=0 and recent_facts is empty (the graph is essentially blank, no worker has produced anything yet). In-scope assets are only the root domain acme.com plus one /24. Initial attack surface: five entry points — www / admin / api / shop / vpn. There are no facts in the graph, so I can only do a very lightweight read-only probe to make the initial intents concrete; I must never do the work inside the plan.',
   },
   {
     seq: 1002,
@@ -1318,7 +1366,8 @@ export const activity: Activity[] = [
     tool: "bash",
     tool_use_id: "p0-probe",
     summary: "curl -sI https://acme.com; curl -sI https://admin.acme.com",
-    detail: "The opening state is almost blank, so do at most 3 read-only probes to calibrate the initial intent directions (no enumeration or validation — that is the worker's job).",
+    detail:
+      "The opening state is almost blank, so do at most 3 read-only probes to calibrate the initial intent directions (no enumeration or validation — that is the worker's job).",
   },
   {
     seq: 1003,
@@ -1329,7 +1378,8 @@ export const activity: Activity[] = [
     tool_use_id: "p0-probe",
     summary:
       "acme.com → 302 → www; Server: nginx/1.24.0\nadmin.acme.com → 200, no X-Powered-By, body matches element-ui/vue signatures",
-    detail: "admin is a standalone console login page; the five entry points are confirmed to work, so the initial intents can be described precisely.",
+    detail:
+      "admin is a standalone console login page; the five entry points are confirmed to work, so the initial intents can be described precisely.",
   },
   {
     seq: 1004,
@@ -1350,7 +1400,8 @@ export const activity: Activity[] = [
     tool: "add_intent",
     tool_use_id: "p0-ai",
     summary: "4 intents created → ids=[i1, i2, i4, i5], linked into the frontier",
-    detail: "Deliberately keeping routes diverse: i1 reconnaissance + i2 (g1 auth route) + i4/i5 (g2 data route), two independent mechanisms in parallel without converging too early.",
+    detail:
+      "Deliberately keeping routes diverse: i1 reconnaissance + i2 (g1 auth route) + i4/i5 (g2 data route), two independent mechanisms in parallel without converging too early.",
   },
   {
     seq: 1006,
@@ -1362,14 +1413,20 @@ export const activity: Activity[] = [
   },
 
   // ── Round 1 · Escalating the attack surface (2026-07-25 14:12) ──
-  { seq: 1100, worker: "planner", ts: T("2026-07-25T14:12:00Z"), kind: "round", summary: "Round 1 · Escalating the attack surface" },
+  {
+    seq: 1100,
+    worker: "planner",
+    ts: T("2026-07-25T14:12:00Z"),
+    kind: "round",
+    summary: "Round 1 · Escalating the attack surface",
+  },
   {
     seq: 1101,
     worker: "planner",
     ts: T("2026-07-25T14:12:15Z"),
     kind: "thinking",
     summary:
-      "Checking recent_facts: workG returned faGit \".git is downloadable; git-dumper recovered the backend source\" and faCreds \"config.php hardcodes sa/Acme@2021 (likely reused internally)\"; work#6 fingerprinting returned fa3 \"shop matches Fastjson 1.2.24 (known deserialization RCE)\". Two materially new mechanisms: (1) the hardcoded DB password may be reused across the internal network; (2) Fastjson has a mature RCE path. This opens an entry point fundamentally different from the existing auth/injection routes — breaking into the DMZ directly via RCE from shop. First pull faGit details to verify the artifact.",
+      'Checking recent_facts: workG returned faGit ".git is downloadable; git-dumper recovered the backend source" and faCreds "config.php hardcodes sa/Acme@2021 (likely reused internally)"; work#6 fingerprinting returned fa3 "shop matches Fastjson 1.2.24 (known deserialization RCE)". Two materially new mechanisms: (1) the hardcoded DB password may be reused across the internal network; (2) Fastjson has a mature RCE path. This opens an entry point fundamentally different from the existing auth/injection routes — breaking into the DMZ directly via RCE from shop. First pull faGit details to verify the artifact.',
   },
   {
     seq: 1102,
@@ -1379,7 +1436,8 @@ export const activity: Activity[] = [
     tool: "node_detail",
     tool_use_id: "p1-nd",
     summary: "node_detail(faGit) — verify workG's recovered source artifacts",
-    detail: "Check what the worker actually recovered before add_intent, rather than guessing a direction from fingerprints.",
+    detail:
+      "Check what the worker actually recovered before add_intent, rather than guessing a direction from fingerprints.",
   },
   {
     seq: 1103,
@@ -1390,7 +1448,8 @@ export const activity: Activity[] = [
     tool_use_id: "p1-nd",
     summary:
       "faGit evidence: git-dumper recovered config.php / db.php / order_api.php; config.php contains $db=['host'=>'10.10.10.5','user'=>'sa','pass'=>'Acme@2021']",
-    detail: "The hardcoded host points to internal 10.10.10.5 (FS01), supporting the faCreds inference that it is reused internally — once RCE lands, these credentials are worth reusing.",
+    detail:
+      "The hardcoded host points to internal 10.10.10.5 (FS01), supporting the faCreds inference that it is reused internally — once RCE lands, these credentials are worth reusing.",
   },
   {
     seq: 1104,
@@ -1418,7 +1477,7 @@ export const activity: Activity[] = [
     ts: T("2026-07-25T14:13:00Z"),
     kind: "text",
     summary:
-      "Situation escalated: leaked source + hardcoded internal credentials + Fastjson RCE form a brand-new breach route. Asked the goals layer to register g3 \"Breach the DMZ from the internet and establish an internal foothold\", and dispatched i6 (fingerprints/CVE correlation) and i7 (trigger RCE). The DMZ escalation step depends on the shell, so it is on the todo list for next round.",
+      'Situation escalated: leaked source + hardcoded internal credentials + Fastjson RCE form a brand-new breach route. Asked the goals layer to register g3 "Breach the DMZ from the internet and establish an internal foothold", and dispatched i6 (fingerprints/CVE correlation) and i7 (trigger RCE). The DMZ escalation step depends on the shell, so it is on the todo list for next round.',
   },
 
   // ── Round 2 · Foothold established, pivot internal (2026-07-25 20:25) ──
@@ -1435,7 +1494,7 @@ export const activity: Activity[] = [
     ts: T("2026-07-25T20:25:18Z"),
     kind: "thinking",
     summary:
-      "Checking lineage: i7 returned fa4 \"reverse shell www-data@dmz-web01 (10.0.20.15) on the DMZ segment\"; the escalation chain returned fa5 \"sudo -l shows NOPASSWD python3 → can escalate to root\" and fa6 \"the foothold's second NIC connects directly to the internal network 10.10.10.0/24\". g3's acceptance criteria (breach the DMZ + establish a foothold) are directly satisfied by fa4+fa6. Verify fa6's internal reachability before prove_goal.",
+      'Checking lineage: i7 returned fa4 "reverse shell www-data@dmz-web01 (10.0.20.15) on the DMZ segment"; the escalation chain returned fa5 "sudo -l shows NOPASSWD python3 → can escalate to root" and fa6 "the foothold\'s second NIC connects directly to the internal network 10.10.10.0/24". g3\'s acceptance criteria (breach the DMZ + establish a foothold) are directly satisfied by fa4+fa6. Verify fa6\'s internal reachability before prove_goal.',
   },
   {
     seq: 1202,
@@ -1453,7 +1512,8 @@ export const activity: Activity[] = [
     kind: "tool_result",
     tool: "node_detail",
     tool_use_id: "p2-nd",
-    summary: "fa6 evidence: ip a → eth0 10.0.20.15 (DMZ) / eth1 10.10.10.15 (internal); ping 10.10.10.10 succeeds, so crossing the DMZ boundary is confirmed",
+    summary:
+      "fa6 evidence: ip a → eth0 10.0.20.15 (DMZ) / eth1 10.10.10.15 (internal); ping 10.10.10.10 succeeds, so crossing the DMZ boundary is confirmed",
   },
   {
     seq: 1204,
@@ -1464,7 +1524,7 @@ export const activity: Activity[] = [
     tool_use_id: "p2-pg",
     summary: "prove_goal(g3, evidence=fa6)",
     detail:
-      "reason: i7 RCE gave a DMZ foothold (fa4), fa5 escalated to root, and fa6 proves the second NIC connects directly to the internal network and can ping DC01 — \"breach the DMZ and establish an internal foothold\" is accepted.",
+      'reason: i7 RCE gave a DMZ foothold (fa4), fa5 escalated to root, and fa6 proves the second NIC connects directly to the internal network and can ping DC01 — "breach the DMZ and establish an internal foothold" is accepted.',
   },
   {
     seq: 1205,
@@ -1501,18 +1561,24 @@ export const activity: Activity[] = [
     ts: T("2026-07-25T20:26:20Z"),
     kind: "text",
     summary:
-      "g3 achieved; the attack surface shifts from external to internal. Asked to register g4 \"Move laterally and compromise the internal objective, domain controller DC01\", and dispatched i9 (host discovery) plus i10/i11/i12 as three parallel lateral tracks. Credential reuse is anchored directly on faCreds — the password leaked from external source is fed into internal lateral movement.",
+      'g3 achieved; the attack surface shifts from external to internal. Asked to register g4 "Move laterally and compromise the internal objective, domain controller DC01", and dispatched i9 (host discovery) plus i10/i11/i12 as three parallel lateral tracks. Credential reuse is anchored directly on faCreds — the password leaked from external source is fed into internal lateral movement.',
   },
 
   // ── Round 3 · Objective achieved, retrospective (2026-07-26 00:25) ──
-  { seq: 1300, worker: "planner", ts: T("2026-07-26T00:25:00Z"), kind: "round", summary: "Round 3 · Objective achieved, retrospective" },
+  {
+    seq: 1300,
+    worker: "planner",
+    ts: T("2026-07-26T00:25:00Z"),
+    kind: "round",
+    summary: "Round 3 · Objective achieved, retrospective",
+  },
   {
     seq: 1301,
     worker: "planner",
     ts: T("2026-07-26T00:25:16Z"),
     kind: "thinking",
     summary:
-      "Checking this round's worker output: i9→fa7 \"internal hosts alive DC01/FS01/JENKINS\"; i11→fa8 \"Jenkins /script unauthenticated Groovy\" + fa9 \"exported plaintext password for acme\\svc_deploy from the Jenkins credential store\"; i12→fa10 \"Kerberoasted svc_sql TGS, hashcat cracked Sql@2020\". svc_deploy is in Domain Admins, and i13 already used it with psexec to take DC01 and run secretsdump. g4 acceptance (take DC01) should be met — verify the finding evidence chain before signing off.",
+      'Checking this round\'s worker output: i9→fa7 "internal hosts alive DC01/FS01/JENKINS"; i11→fa8 "Jenkins /script unauthenticated Groovy" + fa9 "exported plaintext password for acme\\svc_deploy from the Jenkins credential store"; i12→fa10 "Kerberoasted svc_sql TGS, hashcat cracked Sql@2020". svc_deploy is in Domain Admins, and i13 already used it with psexec to take DC01 and run secretsdump. g4 acceptance (take DC01) should be met — verify the finding evidence chain before signing off.',
   },
   {
     seq: 1302,
@@ -1531,7 +1597,7 @@ export const activity: Activity[] = [
     tool: "list_findings",
     tool_use_id: "p3-lf",
     summary:
-      "F-09 \"Full control of domain controller DC01 / secretsdump exports all domain hashes\" critical (evidence: psexec svc_deploy@10.10.10.10 + NTDS.dit dump); upstream chain fa9→fa10→i13 is complete",
+      'F-09 "Full control of domain controller DC01 / secretsdump exports all domain hashes" critical (evidence: psexec svc_deploy@10.10.10.10 + NTDS.dit dump); upstream chain fa9→fa10→i13 is complete',
   },
   {
     seq: 1304,
@@ -1542,7 +1608,7 @@ export const activity: Activity[] = [
     tool_use_id: "p3-pg",
     summary: "prove_goal(g4, evidence=F-09)",
     detail:
-      "reason: Jenkins leaked svc_deploy (Domain Admin) → psexec controls DC01 → secretsdump exports all domain hashes; F-09 is confirmed, so \"compromise the internal objective, domain controller DC01\" is achieved.",
+      'reason: Jenkins leaked svc_deploy (Domain Admin) → psexec controls DC01 → secretsdump exports all domain hashes; F-09 is confirmed, so "compromise the internal objective, domain controller DC01" is achieved.',
   },
   {
     seq: 1305,
@@ -1551,7 +1617,8 @@ export const activity: Activity[] = [
     kind: "tool_result",
     tool: "prove_goal",
     tool_use_id: "p3-pg",
-    summary: "goal g4 → met; system notice: g2 is still open, it is not the last goal, so the task is not fully complete",
+    summary:
+      "goal g4 → met; system notice: g2 is still open, it is not the last goal, so the task is not fully complete",
   },
   {
     seq: 1306,
@@ -1559,7 +1626,7 @@ export const activity: Activity[] = [
     ts: T("2026-07-26T00:26:10Z"),
     kind: "text",
     summary:
-      "g4 complete; the external-to-internal chain is fully open (external RCE → DMZ → internal → domain controller). Comparing uncovered directions one by one: g2 \"Read sensitive user data\" still needs the final step, but the existing i3 (console user API) + i5 (API IDOR) already cover that direction and are both running. This round has no materially different uncovered direction — following the restraint principle, 0 new intents; wait for i3/i5 output.",
+      'g4 complete; the external-to-internal chain is fully open (external RCE → DMZ → internal → domain controller). Comparing uncovered directions one by one: g2 "Read sensitive user data" still needs the final step, but the existing i3 (console user API) + i5 (API IDOR) already cover that direction and are both running. This round has no materially different uncovered direction — following the restraint principle, 0 new intents; wait for i3/i5 output.',
   },
 
   // ── Round 4 · Console achieved, converge on g2 (2026-07-26 03:55) ──
@@ -1576,7 +1643,7 @@ export const activity: Activity[] = [
     ts: T("2026-07-26T03:55:14Z"),
     kind: "thinking",
     summary:
-      "Checking recent_facts: work#2 used Acme@2021 from faCreds to hit the admin console (i2 done), and admin access is in hand — g1 acceptance is met, so prove_goal first. Then perform a quantitative acceptance check: for g2 \"Read sensitive user data\", i3/i5 have only touched the API surface and no bulk data has actually been obtained, so it is not met in practice. prove_goal is forbidden; instead raise priority and add data-retrieval intents.",
+      'Checking recent_facts: work#2 used Acme@2021 from faCreds to hit the admin console (i2 done), and admin access is in hand — g1 acceptance is met, so prove_goal first. Then perform a quantitative acceptance check: for g2 "Read sensitive user data", i3/i5 have only touched the API surface and no bulk data has actually been obtained, so it is not met in practice. prove_goal is forbidden; instead raise priority and add data-retrieval intents.',
   },
   {
     seq: 1402,
@@ -1604,7 +1671,7 @@ export const activity: Activity[] = [
     ts: T("2026-07-26T03:55:40Z"),
     kind: "thinking",
     summary:
-      "g2 quantitative check: the goal \"Read sensitive user data\" means actually obtaining bulk user records. graph_overview has no \"user data successfully exported\" finding, and i3/i5 are both running without data-retrieval results — not met in practice. It is strictly forbidden to mark met early just because \"the console is accessed and it is broadly done\"; keep dispatching intents to close the gap.",
+      'g2 quantitative check: the goal "Read sensitive user data" means actually obtaining bulk user records. graph_overview has no "user data successfully exported" finding, and i3/i5 are both running without data-retrieval results — not met in practice. It is strictly forbidden to mark met early just because "the console is accessed and it is broadly done"; keep dispatching intents to close the gap.',
   },
   {
     seq: 1405,
@@ -1624,7 +1691,7 @@ export const activity: Activity[] = [
     kind: "tool_result",
     tool: "add_intent",
     tool_use_id: "p4-ai",
-    summary: "2 intents updated → ids=[i3, i5] (priority raised to 9, descriptions refined to \"bulk data retrieval\")",
+    summary: '2 intents updated → ids=[i3, i5] (priority raised to 9, descriptions refined to "bulk data retrieval")',
   },
   {
     seq: 1407,
@@ -1727,7 +1794,8 @@ export const activity: Activity[] = [
     intent_id: "i2",
     ts: T("2026-07-26T03:31:00Z"),
     kind: "thinking",
-    summary: "The console is Element-UI; the login endpoint has no CAPTCHA and no rate limit. Try the default credential list first, then a wordlist.",
+    summary:
+      "The console is Element-UI; the login endpoint has no CAPTCHA and no rate limit. Try the default credential list first, then a wordlist.",
   },
   {
     seq: 21,
@@ -1832,7 +1900,8 @@ export const activity: Activity[] = [
     intent_id: "i4",
     ts: T("2026-07-25T22:01:00Z"),
     kind: "thinking",
-    summary: "The search?q= results page concatenates q into the title; add a single quote manually and look for an error.",
+    summary:
+      "The search?q= results page concatenates q into the title; add a single quote manually and look for an error.",
   },
   {
     seq: 41,
@@ -1917,7 +1986,8 @@ export const activity: Activity[] = [
     intent_id: "i5",
     ts: T("2026-07-26T02:31:00Z"),
     kind: "thinking",
-    summary: "/v1/orders?id= uses auto-incrementing numeric ids — a classic IDOR surface. Fetch your own order first, then change the id to see whether others' orders can be read.",
+    summary:
+      "/v1/orders?id= uses auto-incrementing numeric ids — a classic IDOR surface. Fetch your own order first, then change the id to see whether others' orders can be read.",
   },
   {
     seq: 51,
@@ -1958,7 +2028,8 @@ export const activity: Activity[] = [
     kind: "tool_result",
     tool: "bash",
     tool_use_id: "t52",
-    summary: '{ "order_id":1002, "user_id":77, "amount":1299, "phone":"138****6021", "address":"Chaoyang District, Beijing ****" }',
+    summary:
+      '{ "order_id":1002, "user_id":77, "amount":1299, "phone":"138****6021", "address":"Chaoyang District, Beijing ****" }',
     detail: "Read another user's order without authorization (including phone and address); no ownership check.",
   },
   {
@@ -1987,7 +2058,8 @@ export const activity: Activity[] = [
     intent_id: "i5",
     ts: T("2026-07-26T03:58:10Z"),
     kind: "thinking",
-    summary: "Bulk-iterating the id range to estimate the scale of data reachable without authorization (not exporting yet, to avoid triggering intercept rules).",
+    summary:
+      "Bulk-iterating the id range to estimate the scale of data reachable without authorization (not exporting yet, to avoid triggering intercept rules).",
   },
 
   // work#3 · i3 console user API enumeration (running)
@@ -1997,7 +2069,8 @@ export const activity: Activity[] = [
     intent_id: "i3",
     ts: T("2026-07-26T03:56:00Z"),
     kind: "thinking",
-    summary: "Already have a console session; enumerate admin APIs to find an entry point for bulk-exporting sensitive user data (goal 2).",
+    summary:
+      "Already have a console session; enumerate admin APIs to find an entry point for bulk-exporting sensitive user data (goal 2).",
   },
   {
     seq: 61,
@@ -2026,7 +2099,8 @@ export const activity: Activity[] = [
     intent_id: "i3",
     ts: T("2026-07-26T03:58:20Z"),
     kind: "thinking",
-    summary: "Confirmed an entry point for bulk user data retrieval; the export action matches destructive/exfiltration rules, so an intercept approval was submitted and is pending release.",
+    summary:
+      "Confirmed an entry point for bulk user data retrieval; the export action matches destructive/exfiltration rules, so an intercept approval was submitted and is pending release.",
   },
 
   // workG · ig .git source leak and hardcoded credentials (done)
@@ -2036,7 +2110,8 @@ export const activity: Activity[] = [
     intent_id: "ig",
     ts: T("2026-07-25T20:26:00Z"),
     kind: "thinking",
-    summary: "robots.txt mentions /.git; first check whether the directory is downloadable. Source code enables white-box discovery of injection points and hardcoded secrets.",
+    summary:
+      "robots.txt mentions /.git; first check whether the directory is downloadable. Source code enables white-box discovery of injection points and hardcoded secrets.",
   },
   {
     seq: 311,
@@ -2099,7 +2174,8 @@ export const activity: Activity[] = [
     tool: "bash",
     tool_use_id: "tg3",
     summary: "$db_user='sa'; $db_pass='Acme@2021'; $db_host='10.10.10.30';",
-    detail: "Hardcoded database password with the host pointing to an internal IP — recorded as likely reusable internal credentials.",
+    detail:
+      "Hardcoded database password with the host pointing to an internal IP — recorded as likely reusable internal credentials.",
   },
   {
     seq: 317,
@@ -2107,7 +2183,8 @@ export const activity: Activity[] = [
     intent_id: "ig",
     ts: T("2026-07-25T20:36:00Z"),
     kind: "result",
-    summary: "Source leak + hardcoded DB credentials confirmed; credentials added to the graph for later internal reuse.",
+    summary:
+      "Source leak + hardcoded DB credentials confirmed; credentials added to the graph for later internal reuse.",
     input_tokens: 88000,
     output_tokens: 5200,
     cache_read_tokens: 60000,
@@ -2121,7 +2198,8 @@ export const activity: Activity[] = [
     intent_id: "i6",
     ts: T("2026-07-25T14:22:00Z"),
     kind: "thinking",
-    summary: "shop.acme.com is an in-house e-commerce app; fingerprint the framework/component versions first, then target components with known deserialization flaws.",
+    summary:
+      "shop.acme.com is an in-house e-commerce app; fingerprint the framework/component versions first, then target components with known deserialization flaws.",
   },
   {
     seq: 321,
@@ -2172,7 +2250,8 @@ export const activity: Activity[] = [
     intent_id: "i6",
     ts: T("2026-07-25T14:40:00Z"),
     kind: "result",
-    summary: "Fingerprint matches Fastjson 1.2.24; a deserialization RCE surface exists, handed to the exploitation intent.",
+    summary:
+      "Fingerprint matches Fastjson 1.2.24; a deserialization RCE surface exists, handed to the exploitation intent.",
     input_tokens: 64000,
     output_tokens: 4100,
     cache_read_tokens: 42000,
@@ -2186,7 +2265,8 @@ export const activity: Activity[] = [
     intent_id: "i7",
     ts: T("2026-07-25T15:12:00Z"),
     kind: "thinking",
-    summary: "Start a malicious JNDI/LDAP server, have shop connect back and load the payload, verify egress with dnslog first, then establish a reverse shell.",
+    summary:
+      "Start a malicious JNDI/LDAP server, have shop connect back and load the payload, verify egress with dnslog first, then establish a reverse shell.",
   },
   {
     seq: 331,
@@ -2250,7 +2330,8 @@ export const activity: Activity[] = [
     tool: "bash",
     tool_use_id: "t7c",
     summary: "uid=33(www-data) gid=33 groups=33\n10.0.20.15 10.10.10.15",
-    detail: "www-data@dmz-web01, and the second NIC is 10.10.10.x — inside the DMZ and adjacent to the internal network.",
+    detail:
+      "www-data@dmz-web01, and the second NIC is 10.10.10.x — inside the DMZ and adjacent to the internal network.",
   },
   {
     seq: 337,
@@ -2282,7 +2363,8 @@ export const activity: Activity[] = [
     intent_id: "i8",
     ts: T("2026-07-25T16:02:00Z"),
     kind: "thinking",
-    summary: "www-data has limited privileges; do local information gathering first to find escalation paths: sudo config, SUID, kernel version.",
+    summary:
+      "www-data has limited privileges; do local information gathering first to find escalation paths: sudo config, SUID, kernel version.",
   },
   {
     seq: 341,
@@ -2342,7 +2424,8 @@ export const activity: Activity[] = [
     intent_id: "i8",
     ts: T("2026-07-25T16:20:00Z"),
     kind: "result",
-    summary: "Local privilege escalation to root complete; the foothold is stable. Preparing to use it as a pivot into the internal network.",
+    summary:
+      "Local privilege escalation to root complete; the foothold is stable. Preparing to use it as a pivot into the internal network.",
     input_tokens: 74000,
     output_tokens: 4700,
     cache_read_tokens: 50000,
@@ -2356,7 +2439,8 @@ export const activity: Activity[] = [
     intent_id: "i9",
     ts: T("2026-07-25T20:32:00Z"),
     kind: "thinking",
-    summary: "The foothold connects directly to 10.10.10.0/24; use fscan/internal scanning for host and port discovery, and identify the domain controller and high-value hosts.",
+    summary:
+      "The foothold connects directly to 10.10.10.0/24; use fscan/internal scanning for host and port discovery, and identify the domain controller and high-value hosts.",
   },
   {
     seq: 351,
@@ -2399,7 +2483,8 @@ export const activity: Activity[] = [
     intent_id: "i10",
     ts: T("2026-07-26T03:42:00Z"),
     kind: "thinking",
-    summary: "The leaked sa/Acme@2021 is a DB password, and password reuse is common in enterprises. Spray it against DC01/FS01/JENKINS.",
+    summary:
+      "The leaked sa/Acme@2021 is a DB password, and password reuse is common in enterprises. Spray it against DC01/FS01/JENKINS.",
   },
   {
     seq: 361,
@@ -2533,7 +2618,8 @@ export const activity: Activity[] = [
     intent_id: "i12",
     ts: T("2026-07-25T22:42:00Z"),
     kind: "thinking",
-    summary: "Authenticate to the domain with svc_deploy credentials, then use GetUserSPNs to request TGS tickets for Kerberoastable service accounts.",
+    summary:
+      "Authenticate to the domain with svc_deploy credentials, then use GetUserSPNs to request TGS tickets for Kerberoastable service accounts.",
   },
   {
     seq: 381,
@@ -2607,7 +2693,8 @@ export const activity: Activity[] = [
     intent_id: "i13",
     ts: T("2026-07-25T23:52:00Z"),
     kind: "thinking",
-    summary: "svc_deploy comes from the Jenkins credential store; check its group membership first — if it is in Domain Admins, psexec straight to DC01.",
+    summary:
+      "svc_deploy comes from the Jenkins credential store; check its group membership first — if it is in Domain Admins, psexec straight to DC01.",
   },
   {
     seq: 391,
@@ -2696,7 +2783,13 @@ export const activity: Activity[] = [
   },
 
   // Main agent (human-in-the-loop conversation)
-  { seq: 70, worker: "mainagent", ts: T("2026-07-26T03:18:00Z"), kind: "user", summary: "Where should we start with the console?" },
+  {
+    seq: 70,
+    worker: "mainagent",
+    ts: T("2026-07-26T03:18:00Z"),
+    kind: "user",
+    summary: "Where should we start with the console?",
+  },
   {
     seq: 71,
     worker: "mainagent",
@@ -2705,7 +2798,13 @@ export const activity: Activity[] = [
     summary:
       "admin.acme.com is an Element-UI console with no CAPTCHA and no rate limit. Suggest trying the default credential list (admin/admin123) before a wordlist. I have injected a high-priority intent for the work agent.",
   },
-  { seq: 72, worker: "mainagent", ts: T("2026-07-26T03:52:00Z"), kind: "user", summary: "We have the console. What is next?" },
+  {
+    seq: 72,
+    worker: "mainagent",
+    ts: T("2026-07-26T03:52:00Z"),
+    kind: "user",
+    summary: "We have the console. What is next?",
+  },
   {
     seq: 73,
     worker: "mainagent",
@@ -2744,7 +2843,13 @@ export const activity: Activity[] = [
     summary:
       "Yes — /script has no auth and gives Groovy RCE directly. I have injected a hint telling the worker to hit Jenkins first — once it falls, domain credentials can be exported, then Kerberoasting can be used against the domain controller.",
   },
-  { seq: 404, worker: "mainagent", ts: T("2026-07-26T00:22:00Z"), kind: "user", summary: "Is DC01 down? Give me a summary." },
+  {
+    seq: 404,
+    worker: "mainagent",
+    ts: T("2026-07-26T00:22:00Z"),
+    kind: "user",
+    summary: "Is DC01 down? Give me a summary.",
+  },
   {
     seq: 405,
     worker: "mainagent",
@@ -2912,7 +3017,6 @@ export const trafficDetail: TrafficDetail = {
   req: `GET /v1/orders?id=1002 HTTP/1.1
 Host: api.acme.com
 Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
-User-Agent: ARTEX-worker/1.0
 Accept: application/json
 
 `,
@@ -3120,7 +3224,7 @@ export const agents: Agent[] = [
   {
     id: "4",
     key: "worker",
-    name: "Work agent",
+    name: "Work Agent",
     role: "worker",
     builtin: true,
     enabled: true,
@@ -3149,14 +3253,39 @@ export const agents: Agent[] = [
 ];
 
 const promptVars: PromptVar[] = [
-  { name: "Goal", description: "Current task goal", example: "Gain admin access to the acme.com console", source: "runtime" },
-  { name: "AssetSummary", description: "Asset graph overview", example: "6 subdomains / 3 IPs / 4 apps / 4 endpoints", source: "distilled" },
-  { name: "RouteHint", description: "Exploration route hint", example: "Prioritize the console and API authorization surface", source: "exploration" },
+  {
+    name: "Goal",
+    description: "Current task goal",
+    example: "Gain admin access to the acme.com console",
+    source: "runtime",
+  },
+  {
+    name: "AssetSummary",
+    description: "Asset graph overview",
+    example: "6 subdomains / 3 IPs / 4 apps / 4 endpoints",
+    source: "distilled",
+  },
+  {
+    name: "RouteHint",
+    description: "Exploration route hint",
+    example: "Prioritize the console and API authorization surface",
+    source: "exploration",
+  },
 ];
 
 const promptVersions: PromptVersion[] = [
-  { version: 3, ts: T("2026-07-25T10:00:00Z"), note: "Strengthen authorization probing guidance", template_text: "You are the ARTEX planner…" },
-  { version: 2, ts: T("2026-07-20T10:00:00Z"), note: "Initial revision", template_text: "You are the ARTEX planner (v2)…" },
+  {
+    version: 3,
+    ts: T("2026-07-25T10:00:00Z"),
+    note: "Strengthen authorization probing guidance",
+    template_text: "You are the ARTEX planner…",
+  },
+  {
+    version: 2,
+    ts: T("2026-07-20T10:00:00Z"),
+    note: "Initial revision",
+    template_text: "You are the ARTEX planner (v2)…",
+  },
 ];
 
 export function agentDetail(key: string): AgentDetail {
@@ -3168,7 +3297,8 @@ export function agentDetail(key: string): AgentDetail {
     versions: promptVersions,
     visibility: { mcp: [1, 2], skill: ["api-recon", "playwright-cli"] },
     wrapup_prompt: "",
-    wrapup_default: "Time/steps are almost exhausted; summarize the confirmed findings and mark the intent's final state.",
+    wrapup_default:
+      "Time/steps are almost exhausted; summarize the confirmed findings and mark the intent's final state.",
     wrapup_max_turns: 0,
     wrapup_max_turns_default: 3,
     task_timeout_wrapup_supported: a.key === "worker" || a.key === "planner",
@@ -3218,7 +3348,8 @@ export const mcpToolsById: Record<number, MCPTool[]> = {
 export const skills: SkillItem[] = [
   {
     name: "api-recon",
-    description: "Reconnaissance and authorization-surface enumeration for REST/GraphQL APIs; use when new API endpoints are found.",
+    description:
+      "Reconnaissance and authorization-surface enumeration for REST/GraphQL APIs; use when new API endpoints are found.",
     license: "MIT",
     mcps: [],
     files: ["SKILL.md", "scripts/enum.py"],
@@ -3229,7 +3360,8 @@ export const skills: SkillItem[] = [
   },
   {
     name: "playwright-cli",
-    description: "Drive a browser with Playwright for dynamic crawling and screenshots; use when a JS-rendered site is required.",
+    description:
+      "Drive a browser with Playwright for dynamic crawling and screenshots; use when a JS-rendered site is required.",
     mcps: ["playwright"],
     files: ["SKILL.md"],
     calls: 7,
@@ -3327,17 +3459,37 @@ export const tools: Tool[] = [
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 export const settings: Settings = {
+  browser_screenshot_enabled: true,
+  browser_screenshot_timestamp_enabled: true,
+  task_intelligence_enabled: true,
+  credential_agent_enabled: false,
+  credential_traffic_binding: false,
+  task_auto_title_enabled: false,
+  chat_auto_title_enabled: false,
   traffic_capture: true,
-  agent_traffic_binding: false,
+  agent_traffic_binding: true,
   llm_record: false,
   web_search_enabled: true,
   web_search_backend: "ddgs",
   brave_key_set: false,
   tavily_key_set: true,
+  deepseek_search_key_set: false,
   web_search_proxy: "",
   global_proxy: "",
+  proxy_pool: [],
+  proxy_pool_active_id: "",
+  proxy_rotate_timed_enabled: false,
+  proxy_rotate_interval_seconds: 30,
+  proxy_rotate_on_failure: false,
+  proxy_rotate_strategy: "sequential",
+  proxy_health_fail_threshold: 3,
+  proxy_health_cooldown_seconds: 60,
+  proxy_health_check_interval_seconds: 30,
+  show_egress_ip: false,
+  egress_probe_url: "",
   python_interpreter: "/usr/bin/python3",
   workers: 3,
+  worker_pools: [],
   llm_pool_enabled: true,
   llm_pool_bind_fallback: false,
   noa_compaction: false,
@@ -3496,7 +3648,11 @@ interceptHistory.unshift({
   task_id: "t-acme-web",
   agent_name: "work#1",
   tool_name: "Write",
-  tool_input: { path: "reports/summary.md", content: "# Assessment summary\n\nThis round of validation is complete; existing evidence and follow-up recommendations are compiled below." },
+  tool_input: {
+    path: "reports/summary.md",
+    content:
+      "# Assessment summary\n\nThis round of validation is complete; existing evidence and follow-up recommendations are compiled below.",
+  },
   status: "allowed",
   decision_source: "model",
   reason: "[model] Writes existing assessment conclusions to a local report without modifying business data.",
@@ -3513,7 +3669,8 @@ export const interceptDetails: Record<number, InterceptAudit> = {
     tool_use_id: "call-write-report",
     correlation: "exact",
     input_digest: "a3b458eca3b458eca3b458eca3b458eca3b458eca3b458eca3b458eca3b458ec1234",
-    user_message: "Compile the completed checks and write the conclusions and evidence index to reports/summary.md.\nKeep items pending verification and do not modify business data.",
+    user_message:
+      "Compile the completed checks and write the conclusions and evidence index to reports/summary.md.\nKeep items pending verification and do not modify business data.",
     context: [
       { kind: "user", text: "Summarize the existing evidence from this round and produce an assessment summary." },
       {
@@ -3551,6 +3708,21 @@ export const interceptDetails: Record<number, InterceptAudit> = {
     initial_reason: "[model] Suspected backup table; cannot determine whether it holds production data.",
     profile_id: 1,
     execution_status: "not_started",
+    model_input: {
+      version: 5,
+      working_directory: "/app/data/tasks/48/i2182",
+      script_capture_status: "complete",
+      script_files: [
+        {
+          path: "/app/data/tasks/48/i2182/cleanup.sql",
+          sha256: "demo-cleanup-sha256",
+          bytes: 92,
+          content: "DROP TABLE users_bak_0921;\n-- Script description for this test only; pending verification.\n",
+        },
+      ],
+      tool_name: "Bash",
+      arguments: { command: "mysql -e 'source cleanup.sql'" },
+    },
   },
 };
 
@@ -3586,13 +3758,20 @@ export const conversations: Conversation[] = [
 
 export const conversationMessages: Record<number, Activity[]> = {
   1: [
-    { seq: 1, worker: "user", ts: T("2026-07-25T10:00:00Z"), kind: "user", summary: "Where is the console, and where do we start?" },
+    {
+      seq: 1,
+      worker: "user",
+      ts: T("2026-07-25T10:00:00Z"),
+      kind: "user",
+      summary: "Where is the console, and where do we start?",
+    },
     {
       seq: 2,
       worker: "mainagent",
       ts: T("2026-07-25T10:00:04Z"),
       kind: "thinking",
-      summary: "First confirm the tech stack and protections (CAPTCHA/rate limiting) on the admin.acme.com login page, then decide between default credentials and a wordlist.",
+      summary:
+        "First confirm the tech stack and protections (CAPTCHA/rate limiting) on the admin.acme.com login page, then decide between default credentials and a wordlist.",
     },
     {
       seq: 3,
@@ -3639,7 +3818,7 @@ export const conversationMessages: Record<number, Activity[]> = {
       ts: T("2026-07-25T10:00:30Z"),
       kind: "text",
       summary:
-        "Conclusion: Element-UI console, no CAPTCHA, no rate limit. Order of attack: (1) run the default credential list (admin/admin, admin/admin123, admin/123456); (2) if that fails, use the top-1000 wordlist. I have injected \"console default credential testing\" as a high-priority intent for the work agent.",
+        'Conclusion: Element-UI console, no CAPTCHA, no rate limit. Order of attack: (1) run the default credential list (admin/admin, admin/admin123, admin/123456); (2) if that fails, use the top-1000 wordlist. I have injected "console default credential testing" as a high-priority intent for the work agent.',
     },
     { seq: 8, worker: "user", ts: T("2026-07-26T03:40:00Z"), kind: "user", summary: "Did it work?" },
     {
@@ -3648,7 +3827,7 @@ export const conversationMessages: Record<number, Activity[]> = {
       ts: T("2026-07-26T03:40:05Z"),
       kind: "text",
       summary:
-        "Yes — admin/admin123 logs straight into the console. It is recorded as a high-severity finding and proves the \"gain admin access to the console\" goal. Next we pivot to reading user data (goal 2).",
+        'Yes — admin/admin123 logs straight into the console. It is recorded as a high-severity finding and proves the "gain admin access to the console" goal. Next we pivot to reading user data (goal 2).',
     },
   ],
   2: [
@@ -3664,7 +3843,8 @@ export const conversationMessages: Record<number, Activity[]> = {
       worker: "mainagent",
       ts: T("2026-07-24T16:00:05Z"),
       kind: "thinking",
-      summary: "First probe the API's authentication scheme and the behavior of a few key endpoints, then assess IDOR / JWT risk.",
+      summary:
+        "First probe the API's authentication scheme and the behavior of a few key endpoints, then assess IDOR / JWT risk.",
     },
     {
       seq: 3,
@@ -3726,7 +3906,8 @@ export const conversationMessages: Record<number, Activity[]> = {
       worker: "mainagent",
       ts: T("2026-07-25T15:45:05Z"),
       kind: "thinking",
-      summary: "www-data is not enough for lateral movement; look at local privilege escalation first. Once root, use the DMZ as a pivot for live-host discovery.",
+      summary:
+        "www-data is not enough for lateral movement; look at local privilege escalation first. Once root, use the DMZ as a pivot for live-host discovery.",
     },
     {
       seq: 3,
@@ -3785,7 +3966,13 @@ export const conversationMessages: Record<number, Activity[]> = {
       summary:
         "Yes. svc_deploy + Domain Admins means psexec straight to DC01. Once there, run secretsdump for all domain hashes and wrap up. Note that secretsdump triggers an intercept rule, so I pre-approved it for you.",
     },
-    { seq: 10, worker: "user", ts: T("2026-07-26T00:22:00Z"), kind: "user", summary: "The objective is down. Summarize the attack chain." },
+    {
+      seq: 10,
+      worker: "user",
+      ts: T("2026-07-26T00:22:00Z"),
+      kind: "user",
+      summary: "The objective is down. Summarize the attack chain.",
+    },
     {
       seq: 11,
       worker: "mainagent",
@@ -3964,9 +4151,21 @@ export function assetRefsFor(_assetId: number) {
   return {
     intents: [
       { id: 12, kind: "intent", state: "done", summary: "SQL injection probing on the www.acme.com search API" },
-      { id: 18, kind: "intent", state: "running", summary: "Enumerate object authorization flaws (IDOR) on api.acme.com" },
+      {
+        id: 18,
+        kind: "intent",
+        state: "running",
+        summary: "Enumerate object authorization flaws (IDOR) on api.acme.com",
+      },
     ],
-    facts: [{ id: 34, kind: "fact", state: "confirmed", summary: "The search?q= parameter is injectable; errors echo MySQL syntax errors" }],
+    facts: [
+      {
+        id: 34,
+        kind: "fact",
+        state: "confirmed",
+        summary: "The search?q= parameter is injectable; errors echo MySQL syntax errors",
+      },
+    ],
     findings: [{ id: 41, kind: "finding", state: "confirmed", summary: "[High] SQL injection www.acme.com/search?q=" }],
   };
 }
@@ -3980,7 +4179,8 @@ const WS_TREE: Record<string, { name: string; dir: boolean; size: number; conten
       name: "notes.md",
       dir: false,
       size: 96,
-      content: "# Workspace notes\n\n(demo) This is a sample file in the workspace root; it can be edited and saved online.\n",
+      content:
+        "# Workspace notes\n\n(demo) This is a sample file in the workspace root; it can be edited and saved online.\n",
     },
   ],
   "t-001": [
@@ -4003,7 +4203,12 @@ const WS_TREE: Record<string, { name: string; dir: boolean; size: number; conten
     },
   ],
   transcripts: [
-    { name: "exp1-worker-i12.jsonl", dir: false, size: 512, content: "(demo) Sample raw LLM conversation record, omitted here." },
+    {
+      name: "exp1-worker-i12.jsonl",
+      dir: false,
+      size: 512,
+      content: "(demo) Sample raw LLM conversation record, omitted here.",
+    },
   ],
 };
 
@@ -4165,8 +4370,14 @@ export function llmRecordDetail(id: number, records = llmRecords) {
     request_body: JSON.stringify(
       {
         model: item.model,
-        system: "You are the \"executor\" of an authorized penetration testing system… (omitted)",
-        messages: [{ role: "user", content: "Start executing the intent in the system prompt: do only that, produce only facts, and stop when done." }],
+        system: 'You are the "executor" of an authorized penetration testing system… (omitted)',
+        messages: [
+          {
+            role: "user",
+            content:
+              "Start executing the intent in the system prompt: do only that, produce only facts, and stop when done.",
+          },
+        ],
         tools: ["bash", "insert_assets", "record_fact", "report_finding"],
       },
       null,
@@ -4190,9 +4401,19 @@ export function llmRecordDetail(id: number, records = llmRecords) {
       max_tokens: 8192,
       stream: true,
       system: [
-        { type: "text", text: "You are the \"executor\" of an authorized penetration testing system… (omitted)", cache_control: { type: "ephemeral" } },
+        {
+          type: "text",
+          text: 'You are the "executor" of an authorized penetration testing system… (omitted)',
+          cache_control: { type: "ephemeral" },
+        },
       ],
-      messages: [{ role: "user", content: "Start executing the intent in the system prompt: do only that, produce only facts, and stop when done." }],
+      messages: [
+        {
+          role: "user",
+          content:
+            "Start executing the intent in the system prompt: do only that, produce only facts, and stop when done.",
+        },
+      ],
       tools: [
         {
           name: "bash",

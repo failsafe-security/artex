@@ -8,6 +8,81 @@ All notable changes to this project are documented in this file. The format is b
 
 - **Phase 1 of the out-of-band callback fabric (`oast/`)**: when `ARTEX_OAST=1`, ARTEX starts a loopback HTTP listener, mints per-task callback tokens and exposes `oast_token` / `oast_poll` to workers. Callbacks are appended to `oast_tokens` / `oast_interactions`, unknown or expired tokens are not persisted, bodies are capped at 64 KiB and the listener enforces global/per-token rate limits. DNS and SMTP listeners, external providers and automatic finding promotion remain follow-ups. See `docs/oast.md`.
 
+### Upstream changes merged (RuoJi6/ARTEX v0.3.16 to v0.3.32)
+
+Ported from source after review; see `UPSTREAM.md` and `audit/artex-v0.3.32-audit.md`. Entries follow upstream's release notes; `#n` are upstream issue numbers. Upstream published no notes for 0.3.19 to 0.3.27, so those are summarised from the commit history.
+
+#### 0.3.32
+
+- **Findings are merged by the Reporter without a confirmation step (#189)**: the manual selection and "suspected duplicates, awaiting confirmation" card are gone and `suggest_finding_merge` is retired. The Reporter merges or keeps findings apart on root-cause evidence, and `complete_finding_case_review` ends as `merged` or `independent`. The Findings page and the task Findings tab have an "AI auto-merge" action; `POST /api/exploration/finding-case-review` can queue a review by filter or task without a list of `finding_ids`.
+- **Screenshot and evidence settings default to on (#188)**: when never saved, timestamps on screenshots, agent traffic binding and task intelligence recording are enabled; a value the operator turned off is kept. Stdio MCP servers start in the current session or task directory.
+- **Manual remarks and editing for findings (#198)**: `PATCH /api/exploration/findings/{id}` accepts title, category, severity, status, summary, evidence, report and remark. The detail page has a remark card and an edit dialog; remarks appear in lists, full-text search, task archives and Markdown/CSV/JSON exports.
+- **Resume or re-steer a closed or paused task in place (#196)**: new orchestration tools `resume_task`, `set_task_goals` and `add_task_intent`, and `POST /api/tasks/{id}/resume`, keep the task's graph, findings and assets.
+- **Memory limits for the container and for tools (#194)**: foreground and background Bash, custom commands and Python script tools run under a resource guard (2048 MiB and 120 s by default), using cgroup v2 where it can be delegated and process-tree sampling otherwise. `/api/system/metrics` reports the limits.
+- **Approval list polling no longer scans the whole history (#186)**: partial covering indexes, a light `GET /api/intercept/pending/summary`, bounded counts on large tables, and polling that pauses in hidden tabs.
+- **OpenCode Go quota exhaustion triggers account rotation (#184)**: `GoUsageLimitError`, `usage limit reached` and `usage_limit_reached` are recognised.
+- **Task archives skip Unix sockets and other special files (#199)** instead of failing.
+
+#### 0.3.31
+
+- **One-click backup and migration (#160)**: download one file holding the database, task workspaces, sessions, traffic, evidence, archives, the MITM certificate and skills, and restore it on another instance. The package is validated on upload and swapped in at restart; a failed database replace keeps the original data.
+- **Native Google Gemini API protocol (`gemini`) (#170)**, streaming and non-streaming, with base URL normalisation and model listing.
+- **Bulk cleanup of findings (#157)**: `DELETE /api/exploration/findings` removes all, the current filter or the selection together with their exploration nodes, retests and merge relations; it answers 409 when an archived or soft-deleted task is hit.
+- **Worker concurrency can change on a running task (#171)**: 0 follows the global setting, 1 to 50 overrides it. Raising it starts workers at once; lowering it lets running intents finish. `PATCH /api/tasks/{id}` takes `worker_count`; task responses carry `worker_actual_count` and `worker_target_count`.
+- **A running task picks up a changed worker-pool model binding (#141)**: idle workers on an unavailable profile exit at once and busy ones switch after their current intent.
+- **Repeater keeps the raw request target (#163)**: the scheme and authority are split from the request target, so query characters are not percent-encoded and `../` segments are not folded.
+
+#### 0.3.30
+
+- **MCP server**: external agents can list tasks and findings, create tasks, pause and resume them and add hints through `/mcp` (Streamable HTTP). Access tokens carry scopes, company restrictions, task quotas, expiry and revocation; calls are audited; there is a source IP/CIDR allowlist and a trusted-proxy setting. Off by default. The endpoint authenticates with its own tokens, not with HTTP Basic Auth.
+- **Outbound HTTP identity**: Go requests and the two Python collectors pick one of twenty desktop browser User-Agent strings at random, keep it across redirects and retries, and honour `ARTEX_HTTP_USER_AGENT` and explicit headers.
+- **Command interception also matches decoded string values**: rules were matched against the raw JSON tool input only, so a newline, tab or escaped quote could hide a command from a rule. Custom `allow` rules can match more input than before for the same reason; review them after upgrading.
+- **`go-mitmproxy` v1.9.5**: fixes a nil-pointer panic when an upstream SOCKS5 handshake fails; the proxy now answers 502.
+
+#### 0.3.29
+
+- **Optional "no results" stop**: one check on run time, number of distinct findings and minimum severity ends a task that has produced nothing. Paused, queued and out-of-window time does not count. Off by default.
+- **Read-only file browser on the task page**: directory navigation, recent files, text and image preview, single-file and ZIP download.
+- **Side-question summaries retry once** when empty, truncated or too long, within the existing call, usage and time limits.
+
+#### 0.3.28
+
+- **Traffic IDs**: the Traffic page shows the full ID, searches by it and copies it over plain HTTP; agents can read a capture by that ID.
+- **Finding statistics use the list's filters** and separate distinct findings from raw reports.
+- Upstream's bilingual console was not taken; this build stays English-only and keeps its message catalogs keyed by id.
+
+#### 0.3.19 to 0.3.27
+
+- **Repeater**: a Burp-style request replay workspace with groups, drafts, history, import from captured traffic, a unified HTTP packet editor with highlighting and undo, and SSRF guards on the sending side.
+- **Multi-model worker pool**: workers can be bound to different LLM profiles; an unavailable binding is an error, not a silent fallback. Tasks and templates carry a worker count and a remark.
+- **Task intelligence**: agents record credentials, leads and sensitive-data samples per task (`record_intelligence`, and an `intelligence` array on `record_fact`), with a status and a link to the source conversation. An optional credential processor extracts accounts from a record, rejects any field that is not present in the source text, and can attach traffic excerpts.
+- **Finding cases**: duplicate reports of the same defect are grouped under one case with a unified report, the original reports, evidence and traffic kept, and a merge history.
+- **Proxy pool**: several egress proxies with health tests, activation and failover; a task pauses when its proxy fails and resumes when the proxy is reachable again. The global proxy has a connectivity test and can show the egress IP in the top bar.
+- **Task assets are isolated per task by default**: `share_global_assets` on a task opts it into the whole asset store.
+- **Scheduling**: inline remarks on tasks and schedules; a manual start outside a schedule window is kept; pause time is excluded from run duration.
+- **Reports and evidence**: structured reproduction screenshots, a report-writing conversation that is reused per finding, screenshots archived with the report, date-range and severity filters, UTF-8 export file names.
+- **Topology**: a network topology view of task assets, separate from the asset graph, with zones and an asset-mapping agent.
+- **Approval**: Jev can be selected as the judge model (opt-in, needs its own profile and key); a failed model judgement now defaults to human approval, with configurable retries; static script review defaults to model judgement with a configurable path for incomplete snapshots; approval records show the agent that asked.
+- **Other**: automatic task names and conversation titles (off by default), column visibility on the task list, a container resource monitor, DeepSeek search as a web-search backend, an optional proxy for update checks, strict per-profile LLM request rate limits, "flag" wording removed from agent prompts, `/api/health` no longer names the service or version (the version moved to the authenticated `/api/version`).
+
+#### 0.3.16 to 0.3.18
+
+- **Optional HTTP Basic Auth gate** in front of the console and API, configured in system settings.
+- **Calendar schedules**: create, edit, enable, disable and delete time-based runs; a schedule page with a timeline, date-range filter and bulk actions.
+- **Script review snapshots**: the approval judge receives the path, size, SHA-256 and source of scripts a command references; an incomplete snapshot goes to human approval.
+- **Approval side questions**: follow-up questions about one approval, answered by a model that can neither run tools nor change the decision.
+- **Approval records**: full-text search, lookup by approval number, date-range and status filters.
+
+### Security (changes to upstream v0.3.32 behaviour in this build)
+
+- **Cross-origin requests never carry credentials.** Upstream v0.3.32 reflected any loopback origin with `Access-Control-Allow-Credentials`, which would let a page on another local port use the operator's session against the admin API. The v0.3.15 policy is kept.
+- **The Markdown ZIP export copies only screenshots.** An image link in a finding report could name any file under the data directory; the export now takes image files inside a `findings/screenshots` directory only, resolves symbolic links first and refuses glob characters.
+- **A model cannot lift an operator's pause.** `resume_task`, cross-task `set_task_goals` / `add_task_intent` and MCP access tokens can resume a task only when an orchestration agent paused it. A pause by the operator, by the schedule window or by a proxy failure stays until the operator acts.
+- **Browser screenshots and the built-in browser MCP stay off until enabled.** Upstream turns screenshots on by default, seeds the browser MCP enabled and re-enables it at every start. Here the MCP is seeded disabled, a disabled row is never switched back on, and turning screenshots on in settings is the opt-in.
+- **No automatic `npx -y`.** A stdio MCP configured as `npx @playwright/mcp` still uses the local `playwright-mcp` binary when there is one; otherwise the configured command is left as written and no auto-confirm flag is injected.
+- **DeepSeek search and fetch go through command interception.** `deepseek_search` and `deepseek_fetch` are in the default interception set, and a saved setting that covers `web_search` or `WebFetch` covers them.
+- **Not imported:** upstream's `Dockerfile`, compose files, installer and update scripts, release and demo workflows. Online update stays disabled and pointed at this repository.
+
 ### Deployment and release maintenance (application version stays at 0.3.15)
 
 - Migrated to the standalone `RuoJi6/ARTEX` repository, preserving the original commit history and branches.

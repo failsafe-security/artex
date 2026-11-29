@@ -4,8 +4,31 @@
 export type TaskStatus = "created" | "queued" | "running" | "paused" | "done" | "failed" | "timeout";
 export type EngineMode = "exploring" | "paused" | "stalled" | "idle";
 
+// Keep these limits aligned with db.MaxTaskRemarkRunes and db.MaxTaskWorkerCount.
+export const MAX_TASK_REMARK_RUNES = 2000;
+export const MAX_FINDING_REMARK_RUNES = 2000;
+export const MAX_TASK_WORKER_COUNT = 50;
+
+// Parse the optional worker-count input without silently changing invalid values.
+// An empty field means 0 (use the global default); every other value must be an
+// integer in the backend's accepted range.
+export function parseWorkerCountInput(value: string): number | null {
+  const trimmed = value.trim();
+  if (trimmed === "") return 0;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) return null;
+  if (parsed < 0 || parsed > MAX_TASK_WORKER_COUNT) return null;
+  return parsed;
+}
+
 export interface Task {
+  numeric_id?: number; // Underlying numeric identity when demo route IDs use aliases.
+  distinct_findings?: FindingDistinctStats;
   id: string;
+  remark?: string;
+  worker_count?: number; // Worker count for this task; 0/absent = use the global default
+  worker_actual_count?: number; // currently live Worker pool loops, including loops exiting during scale-down
+  worker_target_count?: number; // currently desired number of Worker slots
   name?: string; // optional task name; empty/absent = unnamed, display falls back to description
   category_id?: number;
   category_name?: string;
@@ -14,12 +37,21 @@ export interface Task {
   description: string;
   goal: string;
   status: TaskStatus;
+  no_result_seconds?: number;
+  no_result_min_findings?: number;
+  no_result_min_severity?: "" | "low" | "medium" | "high" | "critical";
+  stop_reason?: string;
   created_at: string;
-  created_unix?: number; // created_at as unix seconds (run-duration calc)
+  created_unix?: number;
   completed_at?: string; // RFC3339 finish time (done/failed); "" if unfinished
   completed_unix?: number; // completed_at as unix seconds (0/undef if unfinished)
   last_activity_unix?: number; // unix seconds of the last activity (0/undef if none)
+  run_seconds?: number; // backend-computed active runtime seconds
+  active_run_seconds?: number; // completed running segments in seconds
+  run_segment_started_unix?: number; // current running segment start; 0 when inactive
   paused?: boolean;
+  pause_reason?: string;
+  reconnect?: { attempt: number; max: number; next_at?: number; exhausted: boolean; last_error?: string };
   queued?: boolean;
   active?: boolean;
   in_flight?: number;
@@ -38,6 +70,7 @@ export interface Task {
   source_task_ids?: string[]; // directly related tasks inherited as read-only context
   archive_blocked_by_task_id?: string; // live direct dependent that must be archived first
   company_ids?: number[]; // associated company scopes; current company assets join the task at creation
+  share_global_assets?: boolean; // opt-in global asset visibility; default false
   coverage_enabled?: boolean; // asset coverage feature toggle (fixed at creation, on by default); false = don't compute or show coverage
 }
 
@@ -54,8 +87,10 @@ export interface TaskTemplate {
   name: string;
   description: string;
   goal: string;
+  remark?: string; // preset notes
   category_id?: number | null; // preset category; null/absent = none
   intercept_rules?: AssetInterceptRuleInput[]; // preset task-level intercept/allow rules
+  worker_count?: number; // preset Worker count; 0/absent = use the global default
   created_at: string;
   updated_at: string;
 }
@@ -303,6 +338,8 @@ export interface CoverageGraphNode {
   app_name?: string;
   page_title?: string;
   status_code?: number;
+  zone?: "internet" | "boundary" | "internal";
+  zone_reason?: string;
 }
 
 export interface CoverageGraphEdge {
@@ -489,6 +526,7 @@ export interface FindingAsset {
 }
 
 export interface Finding {
+  case_id?: string;
   traffic_count?: number;
   evidence_version?: number;
   report_evidence_version?: number;
@@ -501,7 +539,9 @@ export interface Finding {
   status: FindingStatus;
   summary: string;
   evidence: string;
+  remark?: string; // manual notes
   report?: string; // detailed report (Markdown); returned only by the detail API, empty in lists
+  report_conversation_id?: number;
   intent_id?: string;
   param_id?: string;
   task_id?: string;
@@ -525,6 +565,7 @@ export interface FindingGroup {
   task_name?: string; // optional task name; empty/absent = unnamed
   task_description: string;
   task_status: string;
+  task_stop_reason?: string;
   count: number;
   critical: number;
   high: number;
@@ -548,8 +589,10 @@ export interface FindingDeepenResponse {
   queued: boolean;
 }
 
-// FindingStats is the full-table findings aggregate (stat cards + vulnclass dropdown), computed server-side and unaffected by pagination.
+// FindingStats counts follow the list filters and are unaffected by pagination; the type and task
+// options keep the global scope.
 export interface FindingStats {
+  distinct?: FindingDistinctStats;
   total: number;
   pending: number;
   critical: number;
@@ -579,6 +622,9 @@ export interface FindingQuery {
   task?: string; // task id; "all"/empty = do not filter by task
   query?: string;
   sort?: "severity" | "time";
+  timeDirection?: "asc" | "desc"; // Missing = newest first; secondary to severity when sort="severity".
+  from?: string; // ISO timestamp, inclusive
+  to?: string; // ISO timestamp, inclusive
   // asset tree node key; selecting a node selects its entire subtree. empty = do not filter by asset.
   assetScope?: string;
 }
@@ -710,6 +756,39 @@ export interface AgentTrigger {
   task_create_message: string;
   tool_names: string[]; // tool keys selected for on_tool_call (at least one)
   last_fire?: string;
+}
+
+export interface TaskSchedule {
+  id: number;
+  name: string;
+  remark?: string;
+  enabled: boolean;
+  timezone_mode: "beijing" | "system";
+  timezone?: string;
+  schedule_type: "once" | "weekly";
+  run_date?: string;
+  end_date?: string;
+  weekdays: number[];
+  start_time: string;
+  end_time?: string;
+  start_immediately: boolean;
+  status: "waiting" | "running" | "outside" | "completed" | "error" | "paused";
+  last_window_key?: string;
+  last_transition_at?: string;
+  last_error?: string;
+  next_start?: string;
+  next_end?: string;
+  run_count?: number;
+  last_run_at?: string;
+  task_ids: number[];
+  history?: Array<{
+    id: number;
+    task_id?: number;
+    action: string;
+    success: boolean;
+    message: string;
+    created_at: string;
+  }>;
 }
 
 // ---- Conversations (chat page) ----
@@ -910,7 +989,18 @@ export interface TrafficHost {
 // ---- App settings (runtime toggles) ----
 export interface Settings {
   traffic_capture: boolean;
-  agent_traffic_binding: boolean; // Agent automatically binds traffic evidence, off by default; does not affect manual binding
+  /** Whether to expose the browser MCP screenshot tool to visible Agents. Off until an operator enables it. */
+  browser_screenshot_enabled?: boolean;
+  /** Whether to show the capture time in the top-right corner of report screenshots. On by default. */
+  browser_screenshot_timestamp_enabled?: boolean;
+  /** Whether to inject the unified OPSEC guidelines into Agents. Off by default. */
+  opsec_enabled?: boolean;
+  credential_agent_enabled: boolean;
+  credential_traffic_binding: boolean;
+  task_intelligence_enabled: boolean; // on by default; when off, no intelligence tools or prompts are injected
+  task_auto_title_enabled: boolean; // auto-generate the task name when an Agent creates a task
+  chat_auto_title_enabled: boolean; // auto-generate the conversation title after the first chat message
+  agent_traffic_binding: boolean; // Agents bind traffic evidence automatically, on by default; does not affect manual binding
   llm_record: boolean; // LLM recording toggle (off by default); when off, no LLM calls are recorded
   // Web search. brave_key_set / tavily_key_set reflect whether a key is stored
   // (the values are never returned). On PUT, send the corresponding field to set/clear.
@@ -918,16 +1008,33 @@ export interface Settings {
   web_search_backend: string; // "ddgs" | "brave-free" | "tavily" | "deepseek"
   brave_key_set: boolean;
   tavily_key_set: boolean;
+  deepseek_search_key_set: boolean;
   // write-only: only sent on PUT to store/clear the key.
   brave_search_api_key?: string;
   tavily_search_api_key?: string;
+  deepseek_search_api_key?: string;
   // Dedicated egress proxy (http/https/socks5) used to reach search endpoints; unrelated to the traffic-recording MITM proxy. empty=direct.
   web_search_proxy?: string;
   // Global egress proxy (http/https/socks5, may include user:pass); all target traffic goes through it. Used as the
   // MITM upstream when traffic capture is on; injected directly into the agent's bash/WebFetch when capture is off. empty=direct.
   global_proxy?: string;
+  proxy_pool?: ProxyPoolEntry[];
+  proxy_pool_active_id?: string;
+  proxy_pool_switch_log?: ProxySwitchLog[];
+  proxy_rotate_timed_enabled?: boolean;
+  proxy_rotate_interval_seconds?: number;
+  proxy_rotate_on_failure?: boolean;
+  proxy_rotate_strategy?: "sequential" | "random";
+  proxy_health_fail_threshold?: number;
+  proxy_health_cooldown_seconds?: number;
+  proxy_health_check_interval_seconds?: number;
+  proxy_reconnect_max_attempts?: number;
+  proxy_reconnect_interval_seconds?: number;
+  show_egress_ip?: boolean; // show the direct / global proxy outbound IP in the header; off by default
+  egress_probe_url?: string; // custom IP probe service; empty = default public echo service
   python_interpreter?: string; // path to the python interpreter for custom script tools (empty=detected at runtime)
-  workers?: number; // number of concurrent worker agents (default 3); applies to tasks started afterward
+  workers?: number; // number of concurrent worker agents (default 3); hot-updates tasks that follow the global config
+  worker_pools: WorkerPool[];
   // Task concurrency cap: max number of simultaneously "running" tasks. Off=unlimited; when on, new tasks over the cap queue and start automatically when a slot frees up.
   task_concurrency_enabled?: boolean; // default false
   task_concurrency_limit?: number; // default 5 when enabled
@@ -947,6 +1054,32 @@ export interface Settings {
   notify_enabled?: boolean; // master switch for notifications, on by default; lets you stop everything during maintenance
   notify_public_base_url?: string; // externally reachable base URL for finding detail backlinks; empty = messages carry no backlink
   notify_digest_interval_min?: number; // digest mode interval (minutes), default 30
+}
+
+export interface ProxyPoolEntry {
+  id: string;
+  url: string;
+  name?: string;
+  remark?: string;
+  enabled: boolean;
+  egress_ip?: string;
+  latency_ms?: number;
+  last_error?: string;
+  last_checked_at?: string;
+  consecutive_failures: number;
+  health: "healthy" | "unhealthy-cooling" | "disabled" | string;
+}
+
+export interface ProxySwitchLog {
+  at: string;
+  from: string;
+  to: string;
+  reason: string;
+}
+
+export interface WorkerPool {
+  profile_id: string;
+  workers: number;
 }
 
 // ---- Finding IM notifications ----
@@ -1026,7 +1159,7 @@ export interface NotificationDelivery {
 export interface LLMProfile {
   id: string;
   name: string;
-  format: "openai" | "anthropic" | "openai-responses";
+  format: "openai" | "anthropic" | "openai-responses" | "gemini" | "jev";
   base_url?: string;
   proxy?: string;
   model: string;
@@ -1249,6 +1382,23 @@ export interface Stats {
   active_task?: Partial<Task>;
 }
 
+export interface SystemMetricValue {
+  used_bytes: number;
+  total_bytes: number;
+  percent: number;
+}
+
+export interface SystemMetrics {
+  scope: "container" | "unsupported" | string;
+  supported: boolean;
+  timestamp: string;
+  container_metrics: boolean;
+  cpu: SystemMetricValue;
+  memory: SystemMetricValue;
+  disk: SystemMetricValue;
+  data_disk: SystemMetricValue;
+}
+
 // ---- Intercept Rules ----
 export type InterceptAction = "allow" | "deny" | "ask";
 export type InterceptMatchTarget = "tool_name" | "tool_input";
@@ -1306,7 +1456,7 @@ export interface AssetInterceptRule {
 }
 
 export interface InterceptPending {
-  decision_source?: "rule" | "model" | "unknown" | "";
+  decision_source?: "rule" | "model" | "manual" | "unknown" | "";
   id: number;
   rule_id?: number;
   conversation_id?: number;
@@ -1321,15 +1471,24 @@ export interface InterceptPending {
   created_at: string;
 }
 
+export interface InterceptPendingSummary {
+  count: number;
+  agent_names: string[];
+}
+
 // JudgeConfig: global config for model-fallback approval (the model decides only when no intercept rule matches).
 export interface JudgeConfig {
   enabled: boolean;
   profile_id: number; // 0 = follow the active/default profile
   prompt: string; // decision prompt; when unset, GET backfills the full built-in template
-  timeout_seconds: number; // model call timeout
+  timeout_seconds: number; // timeout for each model approval call
+  retry_count: number; // extra retries after an approval failure, 0 = no retry
+  retry_interval_ms: number; // approval retry interval (ms), 0 = retry immediately
   fail_action: "allow" | "ask" | "deny"; // fallback when the model errors/times out or returns an unparseable result
   ask_timeout_seconds: number; // approval wait timeout after the model decides ask and it is escalated to a human
   ask_timeout_action: "allow" | "deny"; // default action after the approval timeout
+  incomplete_script_action: "ask" | "model"; // when the script snapshot is incomplete: manual review or continue with model review
+  confidence_threshold: number; // hand over to a human when Jev confidence is below this value
 }
 
 // JudgeUsage: cumulative token usage for model-fallback approval (judge channel) + the last N days' daily series.
@@ -1350,7 +1509,10 @@ export interface JudgeUsage {
 
 export interface InterceptApprovalFilter {
   status?: InterceptPending["status"];
-  decision_source?: "rule" | "model" | "unknown";
+  decision_source?: "rule" | "model" | "manual" | "unknown";
+  q?: string;
+  from?: string;
+  to?: string;
 }
 
 // InterceptApprovalRow enriches InterceptPending with conversation/task and rule context.
@@ -1358,6 +1520,14 @@ export interface InterceptApprovalRow extends InterceptPending {
   conv_title: string; // "" if no linked conversation
   conv_agent_key: string; // "" if no linked conversation
   rule_name: string; // "" if rule was deleted
+}
+
+export interface InterceptApprovalPage {
+  items: InterceptApprovalRow[];
+  total: number;
+  total_approximate?: boolean;
+  total_capped?: boolean;
+  has_more?: boolean;
 }
 
 // ---- Asset sync (ScopeSentry data source) ----
@@ -1445,6 +1615,17 @@ export interface LLMTask {
 // The exact JSON sent to the review model, retained for all model verdicts.
 export interface InterceptReviewInput {
   version: number;
+  script_capture_status?: "not_applicable" | "complete" | "incomplete";
+  script_files?: {
+    path: string;
+    source?: "file" | "command";
+    sha256?: string;
+    bytes?: number;
+    content?: string;
+    complete?: boolean;
+    truncated?: boolean;
+    read_error?: string;
+  }[];
   background?: {
     // worker_summary is retained only for immutable v2/v3 snapshots.
     source: "user_message" | "worker_summary";
@@ -1561,6 +1742,34 @@ export interface FindingTrafficDetail {
   response: EvidenceBodyPreview;
 }
 
+export interface RepeaterSendRequest {
+  method: string;
+  http_version?: string;
+  url: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeout_ms?: number;
+  insecure_skip_verify?: boolean;
+  use_recording_proxy?: boolean;
+}
+
+export interface RepeaterSendResponse {
+  status: number;
+  status_text: string;
+  proto: string;
+  headers: Record<string, string[]>;
+  body: string;
+  body_truncated: boolean;
+  body_bytes: number;
+  elapsed_ms: number;
+  url: string;
+  error?: string;
+}
+
+export interface UpdateSettings {
+  proxy: string;
+}
+
 /** GET /api/update/check — comparison of the current version against the latest stable GitHub release. */
 export interface UpdateCheck {
   /** Currently running version; dev builds are "dev" or git describe's suffixed form. */
@@ -1609,4 +1818,191 @@ export interface InterceptExecution {
   session: string;
   seq: number;
   items: Activity[];
+}
+
+export interface FindingDistinctStats {
+  total: number;
+  reports: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unassessed: number;
+}
+export interface FindingCase {
+  id: string;
+  task_id: string | null;
+  title: string;
+  reason: string;
+  severity: Severity | "";
+  severity_reason: string;
+  report?: string;
+  version: number;
+  report_version: number;
+  active: boolean;
+  count: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  created_at: string;
+}
+export interface FindingCaseListRow {
+  task_name?: string;
+  task_description?: string;
+  assets?: FindingAsset[];
+  asset_count?: number;
+  last_found_at?: string;
+  case?: FindingCase | null;
+  finding?: Finding;
+  matched_ids: number[];
+}
+export interface FindingCasePage {
+  matching_reports?: number;
+  items: FindingCaseListRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  stats: FindingDistinctStats;
+}
+export interface FindingCaseEvent {
+  id: string;
+  action: string;
+  actor: string;
+  reason: string;
+  finding_ids: number[];
+  created_at: string;
+}
+export interface FindingCaseDetail {
+  case: FindingCase;
+  events: FindingCaseEvent[];
+}
+export interface FindingCaseReviewRun {
+  conversation_id: number;
+  task_id: string;
+  state: "queued" | "running" | "done" | "failed";
+  error: string;
+}
+
+export type IntelligenceKind = "credential" | "lead" | "sensitive_data";
+export interface CredentialAccount {
+  label?: string;
+  username?: string;
+  password?: string;
+  token?: string;
+  cookie?: string;
+  endpoint?: string;
+  protocol?: string;
+}
+export interface CredentialTraffic {
+  id: string;
+  url: string;
+  method: string;
+  status: number;
+  side: string;
+  excerpt: string;
+  accounts: number[];
+}
+export interface CredentialAnalysis {
+  state: "queued" | "processing" | "ready" | "error";
+  method?: "rules" | "agent";
+  accounts: CredentialAccount[] | null;
+  traffic: CredentialTraffic[] | null;
+  traffic_state: string;
+  traffic_note?: string;
+  note?: string;
+  error?: string;
+  model?: string;
+  input_tokens: number;
+  output_tokens: number;
+  processed_at?: string;
+}
+export interface CredentialTrafficDetail {
+  reference: CredentialTraffic;
+  req?: string;
+  resp?: string;
+  unavailable: boolean;
+}
+export interface TaskIntelligence {
+  credentials?: CredentialAnalysis;
+  source_session?: string;
+  id: number;
+  task_id: number;
+  node_id?: number;
+  kind: IntelligenceKind;
+  title: string;
+  content: string;
+  evidence: string;
+  confidence: "observed" | "inferred";
+  status: string;
+  asset_ids: number[];
+  worker: string;
+  created_at: string;
+  updated_at: string;
+  inherited: boolean;
+}
+export interface IntelligencePage {
+  credential_agent_enabled: boolean;
+  credential_traffic_binding: boolean;
+  items: TaskIntelligence[];
+  total: number;
+  counts: Record<IntelligenceKind, number>;
+  enabled: boolean;
+}
+
+// ---- outbound proxy connectivity test (POST /api/settings/proxy/test) ----
+export interface EgressProbeResult {
+  ok: boolean;
+  exit_ip?: string;
+  via?: "direct" | "http" | "https" | "socks5";
+  via_label?: string;
+  latency_ms: number;
+  error?: string;
+  // Per-address details: distinguishes "cannot reach the proxy" from "proxy reachable but no outbound access".
+  probes: {
+    url: string;
+    ok: boolean;
+    ip?: string;
+    latency_ms: number;
+    error?: string;
+  }[];
+}
+
+// One row of the report: ① direct / ② via the global proxy.
+export interface EgressCheck {
+  key: "direct" | "global";
+  label: string;
+  path?: string;
+  skipped?: boolean;
+  skip_reason?: string;
+  skip_code?: string;
+  result: EgressProbeResult;
+}
+
+export interface EgressReport {
+  ok: boolean;
+  capture: boolean;
+  configured: string;
+  // agent_proxy is the proxy address Agents actually use: with capture on it is the traffic-capture
+  // address, not the value in the field.
+  agent_proxy: string;
+  checks: EgressCheck[];
+  warnings?: string[];
+  warning_details?: { code: string; params?: Record<string, unknown>; message: string }[];
+}
+
+// Task-relative, read-only file browser.
+export interface TaskFileEntry extends WorkspaceEntry {
+  symlink: boolean;
+  intent_id?: number;
+  intent_title?: string;
+  intent_state?: string;
+}
+export interface TaskFileListing {
+  path: string;
+  entries: TaskFileEntry[];
+  total: number;
+  size: number;
+  truncated: boolean;
+  missing: boolean;
 }

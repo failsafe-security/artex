@@ -141,18 +141,23 @@ type EnrichTrigger interface {
 // findings under "facts" (record_fact → Facts, insert_assets → Assets,
 // report_finding → Findings; each element of a batch counts once).
 type WriteCounts struct {
-	Facts    int
-	Assets   int
-	Findings int
+	Intelligence int
+	Facts        int
+	Assets       int
+	Findings     int
 }
 
 // Total is every node persisted this run, regardless of kind — the
 // "explored but persisted nothing" signal (Total == 0).
-func (w WriteCounts) Total() int { return w.Facts + w.Assets + w.Findings }
+func (w WriteCounts) Total() int { return w.Facts + w.Assets + w.Findings + w.Intelligence }
 
 // String renders the per-kind breakdown for logs, e.g. "facts 1 assets 25 findings 0".
 func (w WriteCounts) String() string {
-	return fmt.Sprintf("facts %d assets %d findings %d", w.Facts, w.Assets, w.Findings)
+	summary := fmt.Sprintf("facts %d assets %d findings %d", w.Facts, w.Assets, w.Findings)
+	if w.Intelligence > 0 {
+		summary += fmt.Sprintf(" intelligence %d", w.Intelligence)
+	}
+	return summary
 }
 
 // Writes reports what this run wrote back, split by node kind (so the engine can
@@ -216,18 +221,19 @@ func (t *ToolSet) ListWorkerTracesTool() actool.CoreTool   { return t.listWorker
 func (t *ToolSet) SearchWorkerTracesTool() actool.CoreTool { return t.searchAllWorkerTraces() }
 func (t *ToolSet) NodeDetailTool() actool.CoreTool         { return t.nodeDetail() }
 func (t *ToolSet) AddHintTool() actool.CoreTool            { return t.addHint() }
+func (t *ToolSet) AddIntentTool() actool.CoreTool          { return t.addIntent() }
+func (t *ToolSet) SetGoalsTool() actool.CoreTool           { return t.setGoals() }
 
 // SetEnrich wires the async enrichment engine (DNS/HTTP auto-completion).
 func (t *ToolSet) SetEnrich(e EnrichTrigger) { t.enrich = e }
 
 // SetOwnerNode sets the exploration node that writes anchor to (worker: its
-// intent node; planner/main: the begin root). Assets created/referenced while
-// ownerNode is set are anchored to it as lineage (not visibility).
+// intent node; planner/main: the begin root). Anchors preserve explicit asset
+// references and make them available in this task context.
 func (t *ToolSet) SetOwnerNode(id int64) { t.ownerNode = id }
 
 // anchorOwner records a lineage edge from this run's owner node to an asset
-// (no-op if unset). Provenance only — the asset graph is global and shared, so
-// this no longer affects which assets a task can read.
+// (no-op if unset). These explicit references also contribute to task visibility.
 func (t *ToolSet) anchorOwner(assetID int64) {
 	if t.ts != nil && t.ownerNode > 0 && assetID > 0 {
 		_ = t.ts.Anchor(t.ownerNode, assetID)
@@ -1049,6 +1055,24 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		priority = 5
 	}
 	anchors := pidList(it.AssetIDs)
+	seenAnchors := map[int64]bool{}
+	uniqueAnchors := anchors[:0]
+	for _, id := range anchors {
+		if !seenAnchors[id] {
+			seenAnchors[id] = true
+			uniqueAnchors = append(uniqueAnchors, id)
+		}
+	}
+	anchors = uniqueAnchors
+	if t.as != nil && t.taskID > 0 && len(anchors) > 0 {
+		visible, err := t.as.GetByIDsInScope(t.taskID, anchors)
+		if err != nil {
+			return 0, fmt.Errorf("asset visibility check failed: %w", err)
+		}
+		if len(visible) != len(anchors) {
+			return 0, fmt.Errorf("the target asset does not belong to this task or a directly related task; to use global assets, ask the user to enable \"Share global assets\"")
+		}
+	}
 	// Asset intercept: if an asset bound to the intent matches a system asset intercept rule, dispatching the intent is forbidden.
 	if t.as != nil && len(anchors) > 0 {
 		hits, err := t.as.CheckAssetsIntercept(t.taskID, anchors)
@@ -1203,7 +1227,7 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 }
 
 func (t *ToolSet) goalMet() actool.CoreTool {
-	return writeTool("goal_met", "[END THE WHOLE TASK IMMEDIATELY] - call this only when you have confirmed that ALL of the task's goals are truly met and the task as a whole is finished (note: the task as a WHOLE is complete; merely meeting one of the goals / one flag / one finding does NOT count - in that case just mark that goal with prove_goal). ⚠️It is not for \"ending this planning round\": if this round has no new intent to dispatch, or you are waiting for worker output, just END THE ROUND DIRECTLY AND DO NOT CALL THIS TOOL (0 intents is perfectly normal). For normal judgement prefer proving goals one by one with prove_goal; goal_met is only a way to bypass the one-by-one proof and wrap up directly from a global view.",
+	return writeTool("goal_met", "[END THE WHOLE TASK IMMEDIATELY] - call this only when you have confirmed that ALL of the task's goals are truly met and the task as a whole is finished (note: the task as a WHOLE is complete; merely meeting one of the goals / one finding does NOT count - in that case just mark that goal with prove_goal). ⚠️It is not for \"ending this planning round\": if this round has no new intent to dispatch, or you are waiting for worker output, just END THE ROUND DIRECTLY AND DO NOT CALL THIS TOOL (0 intents is perfectly normal). For normal judgement prefer proving goals one by one with prove_goal; goal_met is only a way to bypass the one-by-one proof and wrap up directly from a global view.",
 		obj(map[string]any{"reason": str("Why the goals are met (must be evidence that the goals are truly met, not a round-ending reason such as \"no new direction this round\")")}, "reason"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct{ Reason string }
@@ -1304,12 +1328,13 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 // must NOT be stuffed into the asset graph via upsert_asset.
 // factItem is one fact of a batch/single record_fact call.
 type factItem struct {
-	Summary    string            `json:"summary"`
-	Detail     string            `json:"detail"`
-	Evidence   string            `json:"evidence"`   // one line of key evidence (command + key output line) that backs the conclusion and makes later verification easy
-	Confidence string            `json:"confidence"` // observed (seen directly) | inferred (deduced from symptoms)
-	IntentID   json.RawMessage   `json:"intent_id"`
-	AssetIDs   []json.RawMessage `json:"asset_ids"`
+	Intelligence []db.IntelligenceInput `json:"intelligence"`
+	Summary      string                 `json:"summary"`
+	Detail       string                 `json:"detail"`
+	Evidence     string                 `json:"evidence"`   // one line of key evidence (command + key output line) that backs the conclusion and makes later verification easy
+	Confidence   string                 `json:"confidence"` // observed (seen directly) | inferred (deduced from symptoms)
+	IntentID     json.RawMessage        `json:"intent_id"`
+	AssetIDs     []json.RawMessage      `json:"asset_ids"`
 }
 
 // recordOneFact writes one fact node and links it to the intent (intent→yields→fact). defaultIntent is
@@ -1367,7 +1392,7 @@ func (t *ToolSet) recordFact() actool.CoreTool {
 			"confidence": str("observed (seen directly in the output) | inferred (deduced from symptoms). Negative conclusions must be labelled truthfully."),
 			"asset_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Related asset ids (optional; 0/1/many): which assets this fact involves"},
 		}),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Facts    []factItem `json:"facts"`
 				factItem            // single mode + the batch default intent_id
@@ -1389,6 +1414,21 @@ func (t *ToolSet) recordFact() actool.CoreTool {
 					continue
 				}
 				ids[i] = id
+				if intelligenceEnabled() {
+					if len(it.Intelligence) > 20 {
+						errs[strconv.Itoa(i)] = "fact saved; at most 20 intelligence items per call"
+						continue
+					}
+					for _, intel := range it.Intelligence {
+						if len(intel.AssetIDs) == 0 {
+							intel.AssetIDs = pidList(it.AssetIDs)
+						}
+						if _, err := t.saveIntelligence(ctx, id, intel); err != nil {
+							errs[strconv.Itoa(i)] = fmt.Sprintf("fact #%d saved, intelligence not saved: %s", id, err)
+							break
+						}
+					}
+				}
 			}
 
 			if !batch { // single: keep the original return shape

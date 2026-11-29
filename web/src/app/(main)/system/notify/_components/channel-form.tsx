@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useLiveTranslation } from "@/i18n/use-live-translation";
 import type { NotificationFilter } from "@/lib/types";
 
 // asText / inputType are value helpers local to this file (tightly coupled to control rendering); they are not in channel-fields.
@@ -45,6 +46,15 @@ export function ConfigField({
   isSecret: boolean;
   onChange: (v: unknown) => void;
 }) {
+  const { t: translate } = useLiveTranslation();
+  const help = def.help
+    ? translate(def.help, {
+        variables: "{{.Title}} {{.Batch}} {{.Count}} {{.HomeURL}} {{.SentAt}}",
+        fields: ".Name/.VulnClass/.Severity/.Summary/.Assets/.DetailURL/.StatusLabel",
+        jsonExample: "{{json .Xxx}}",
+        rawExample: "{{.Xxx}}",
+      })
+    : undefined;
   const id = `n-cfg-${def.key}`;
   const raw = asText(value);
   // The masked value echoed by the backend: like "__masked__:…abc123", whose tail is a recognizable fragment of the original.
@@ -54,9 +64,9 @@ export function ConfigField({
   if (def.kind === "switch") {
     return (
       <div className="flex items-center gap-2 text-sm">
-        <Switch checked={value === true} onCheckedChange={onChange} aria-label={def.label} />
-        {def.label}
-        {def.help && <span className="text-muted-foreground">({def.help})</span>}
+        <Switch checked={value === true} onCheckedChange={onChange} aria-label={translate(def.label)} />
+        {translate(def.label)}
+        {help && <span className="text-muted-foreground">({help})</span>}
       </div>
     );
   }
@@ -64,7 +74,7 @@ export function ConfigField({
   if (def.kind === "select") {
     return (
       <div className="grid gap-2">
-        <Label>{def.label}</Label>
+        <Label>{translate(def.label)}</Label>
         <Select value={raw || def.options?.[0]?.value} onValueChange={onChange}>
           <SelectTrigger>
             <SelectValue />
@@ -72,7 +82,7 @@ export function ConfigField({
           <SelectContent>
             {(def.options ?? []).map((o) => (
               <SelectItem key={o.value} value={o.value}>
-                {o.label}
+                {translate(o.label)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -120,15 +130,15 @@ export function ConfigField({
   const hint = masked ? (
     <p className="text-muted-foreground flex items-center gap-1 text-xs">
       <CheckIcon className="size-3" />
-      Saved{maskedTail ? ` (tail ${maskedTail})` : ""} · enter a new value to overwrite, clear to remove it
+      {translate("notify.maskedHint", { tail: maskedTail ? translate("notify.maskedTail", { tail: maskedTail }) : "" })}
     </p>
   ) : (
-    def.help && <p className="text-muted-foreground text-xs">{def.help}</p>
+    help && <p className="text-muted-foreground text-xs">{help}</p>
   );
 
   return (
     <div className="grid gap-2">
-      <Label htmlFor={id}>{def.label}</Label>
+      <Label htmlFor={id}>{translate(def.label)}</Label>
       {control()}
       {hint}
     </div>
@@ -137,17 +147,20 @@ export function ConfigField({
 
 // FilterSummary summarizes the filter into one line so the card shows what this channel pushes without expanding.
 export function FilterSummary({ filter }: { filter: NotificationFilter }) {
+  const { t: translate } = useLiveTranslation();
   const parts: string[] = [];
   if (filter.min_severity) {
-    parts.push(SEVERITY_OPTIONS.find((o) => o.value === filter.min_severity)?.label ?? filter.min_severity);
+    parts.push(translate(SEVERITY_OPTIONS.find((o) => o.value === filter.min_severity)?.label ?? filter.min_severity));
   }
-  if (filter.vulnclass_include?.length) parts.push(`type includes ${filter.vulnclass_include.length} terms`);
-  if (filter.vulnclass_exclude?.length) parts.push(`excludes ${filter.vulnclass_exclude.length} terms`);
-  if (filter.task_ids?.length) parts.push(`${filter.task_ids.length} tasks`);
-  if (filter.asset_ids?.length) parts.push(`${filter.asset_ids.length} assets`);
-  if (filter.on_status_change) parts.push("status changes included");
+  if (filter.vulnclass_include?.length)
+    parts.push(translate("notify.includeWords", { count: filter.vulnclass_include.length }));
+  if (filter.vulnclass_exclude?.length)
+    parts.push(translate("notify.excludeWords", { count: filter.vulnclass_exclude.length }));
+  if (filter.task_ids?.length) parts.push(translate("notify.tasks", { count: filter.task_ids.length }));
+  if (filter.asset_ids?.length) parts.push(translate("notify.assets", { count: filter.asset_ids.length }));
+  if (filter.on_status_change) parts.push(translate("notify.withStatusChanges"));
   if (parts.length === 0) {
-    return <p className="text-muted-foreground text-sm">All findings</p>;
+    return <p className="text-muted-foreground text-sm">{translate("notify.allFindings")}</p>;
   }
   return <p className="text-muted-foreground text-sm">{parts.join(" · ")}</p>;
 }

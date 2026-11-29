@@ -116,6 +116,11 @@ func objectProperty(parent map[string]any, key string) map[string]any {
 }
 
 func (s *Server) agentFindingTrafficAccess(ctx context.Context, id int64, write bool) error {
+	if write {
+		if err := s.checkCaseReviewScope(ctx, "bind_finding_traffic", findingCaseRequest{}); err != nil {
+			return err
+		}
+	}
 	if id <= 0 {
 		return errors.New("finding_id must be a standalone finding record ID, not an exploration node ID")
 	}
@@ -146,7 +151,7 @@ func (s *Server) toolBindFindingTraffic() actool.CoreTool {
 	return wrTool("bind_finding_traffic", "Bind verified real HTTP traffic to an already recorded finding. finding_id uses the standalone finding record ID; do not pass the exploration node ID. References in one batch all succeed or all fail, and duplicate references do not overwrite existing notes. Binding marks an existing report as pending update; do not re-probe the target or create duplicate findings just to add traffic.",
 		objSchema(map[string]any{"finding_id": strParam("Standalone finding record ID, read from the finding_id field of list_task_findings / get_task_node_detail"), "traffic_refs": agent.HintTrafficSchema()}, "finding_id", "traffic_refs"),
 		func(ctx context.Context, raw json.RawMessage) (actool.Result, error) {
-			if !s.m.pg.GetBool(settingAgentTrafficBinding, false) {
+			if !s.m.pg.GetBool(settingAgentTrafficBinding, defaultAgentTrafficBinding) {
 				return actool.Errorf("Automatic agent traffic binding is disabled; enable it in system settings, or bind manually from the page."), nil
 			}
 			var args struct {

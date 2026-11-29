@@ -5,15 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/guard"
 	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/intercept/jev"
 	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/norma/llm"
 )
@@ -42,6 +46,22 @@ func (s *Server) wireInterceptReviewer() {
 		if profileID == 0 {
 			return intercept.Decision{}, fmt.Errorf("no usable judge model configured")
 		}
+		profile, err := s.m.pg.ProfileByID(profileID)
+		if err != nil || profile == nil {
+			return intercept.Decision{ProfileID: profileID}, fmt.Errorf("judge model profile %d is unavailable", profileID)
+		}
+		if profile.Format == "jev" {
+			if strings.TrimSpace(profile.APIKey) == "" {
+				return intercept.Decision{ProfileID: profileID}, fmt.Errorf("no API key is set for the Jev judge model")
+			}
+			ctx = llmrec.WithWorker(ctx, judgeWorkerLane)
+			started := time.Now()
+			decision, usage, reviewErr := (jev.Config{
+				BaseURL: profile.BaseURL, APIKey: profile.APIKey, Model: profile.Model, Proxy: profile.Proxy,
+			}).ReviewWithUsage(ctx, input, prompt, s.m.interceptor.GetJudgeConfig().ConfidenceThreshold, profileID)
+			s.recordJevJudgeUsage(ctx, profile, usage, started, reviewErr)
+			return decision, reviewErr
+		}
 		prov, _, ok := s.providerForProfile(profileID)
 		if !ok {
 			return intercept.Decision{ProfileID: profileID}, fmt.Errorf("judge model profile %d is unavailable", profileID)
@@ -59,6 +79,32 @@ func (s *Server) wireInterceptReviewer() {
 		}
 		return intercept.Decision{Action: v.Action, Message: v.Reason, ProfileID: profileID}, nil
 	})
+}
+
+func (s *Server) recordJevJudgeUsage(ctx context.Context, profile *db.LLMProfile, usage jev.Usage, started time.Time, callErr error) {
+	if s == nil || s.m == nil || s.m.PG() == nil || profile == nil {
+		return
+	}
+	status := "ok"
+	if callErr != nil {
+		status = "error"
+	}
+	model := strings.TrimSpace(profile.Model)
+	if model == "" {
+		model = jev.DefaultModel
+	}
+	if err := s.m.PG().InsertLLMUsage(&db.LLMUsage{
+		TaskID:       llmrec.TaskIDFrom(ctx),
+		Worker:       judgeWorkerLane,
+		Model:        model,
+		ProfileName:  profile.Name,
+		LatencyMs:    int(time.Since(started).Milliseconds()),
+		InputTokens:  usage.InputTokens,
+		OutputTokens: usage.OutputTokens,
+		Status:       status,
+	}); err != nil {
+		log.Printf("[llmusage] Jev judge insert: %v", err)
+	}
 }
 
 func reviewCompletion(ctx context.Context, prov llm.Provider, prompt string, input intercept.ReviewInput) (string, error) {
@@ -212,7 +258,16 @@ func (s *Server) interceptListPending(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	pending, err := pg.ListPendingIntercepts()
+	taskID := strings.TrimSpace(r.URL.Query().Get("task_id"))
+	var (
+		pending []db.InterceptPending
+		err     error
+	)
+	if taskID != "" {
+		pending, err = pg.ListPendingInterceptsByTask(taskID)
+	} else {
+		pending, err = pg.ListPendingIntercepts()
+	}
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -221,6 +276,32 @@ func (s *Server) interceptListPending(w http.ResponseWriter, r *http.Request) {
 		pending = []db.InterceptPending{}
 	}
 	writeJSON(w, 200, map[string]any{"pending": pending})
+}
+
+func (s *Server) interceptPendingSummary(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	taskID := strings.TrimSpace(r.URL.Query().Get("task_id"))
+	if taskID == "" {
+		count, err := pg.CountPendingIntercepts()
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"count": count})
+		return
+	}
+	summary, err := pg.TaskPendingInterceptSummary(taskID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if summary.AgentNames == nil {
+		summary.AgentNames = []string{}
+	}
+	writeJSON(w, 200, summary)
 }
 
 func (s *Server) interceptGetOne(w http.ResponseWriter, r *http.Request) {
@@ -262,7 +343,7 @@ func (s *Server) interceptListTaskItems(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if q.Get("page") == "" && q.Get("size") == "" && filter == (db.InterceptApprovalFilter{}) {
-		items, err := pg.ListTaskIntercepts(taskID)
+		items, err := pg.ListTaskInterceptsLimit(taskID, 200)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -274,15 +355,12 @@ func (s *Server) interceptListTaskItems(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	page, size := interceptPageParams(q)
-	items, total, err := pg.ListTaskInterceptsPage(taskID, page, size, filter)
+	res, err := pg.ListTaskInterceptsPage(taskID, page, size, filter)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if items == nil {
-		items = []db.InterceptApprovalRow{}
-	}
-	writeJSON(w, 200, map[string]any{"items": items, "total": total, "page": page, "page_size": size})
+	writeInterceptPage(w, res, page, size)
 }
 
 func (s *Server) interceptHistory(w http.ResponseWriter, r *http.Request) {
@@ -309,28 +387,72 @@ func (s *Server) interceptHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page, size := interceptPageParams(q)
-	items, total, err := pg.ListAllInterceptsPage(page, size, filter)
+	res, err := pg.ListAllInterceptsPage(page, size, filter)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	writeInterceptPage(w, res, page, size)
+}
+
+func writeInterceptPage(w http.ResponseWriter, res db.InterceptApprovalPage, page, size int) {
+	items := res.Items
 	if items == nil {
 		items = []db.InterceptApprovalRow{}
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "total": total, "page": page, "page_size": size})
+	payload := map[string]any{
+		"items":     items,
+		"total":     res.Total,
+		"has_more":  res.HasMore,
+		"page":      page,
+		"page_size": size,
+	}
+	if res.TotalApproximate {
+		payload["total_approximate"] = true
+	}
+	if res.TotalCapped {
+		payload["total_capped"] = true
+	}
+	writeJSON(w, 200, payload)
 }
 
 func interceptFilterParams(q url.Values) (db.InterceptApprovalFilter, error) {
-	filter := db.InterceptApprovalFilter{Status: q.Get("status"), DecisionSource: q.Get("decision_source")}
+	filter := db.InterceptApprovalFilter{
+		Status:         q.Get("status"),
+		DecisionSource: q.Get("decision_source"),
+		Search:         strings.TrimSpace(q.Get("q")),
+		CreatedFrom:    q.Get("from"),
+		CreatedTo:      q.Get("to"),
+	}
+	if utf8.RuneCountInString(filter.Search) > 200 {
+		return filter, fmt.Errorf("q must not exceed 200 characters")
+	}
+	if strings.HasPrefix(filter.Search, "#") {
+		id, err := strconv.ParseInt(strings.TrimPrefix(filter.Search, "#"), 10, 64)
+		if err != nil || id <= 0 {
+			return filter, fmt.Errorf("approval number must be # followed by a positive integer")
+		}
+	}
+	for name, value := range map[string]string{"from": filter.CreatedFrom, "to": filter.CreatedTo} {
+		if value == "" {
+			continue
+		}
+		if _, err := time.Parse("2006-01-02", value); err != nil {
+			return filter, fmt.Errorf("%s must be a YYYY-MM-DD date", name)
+		}
+	}
+	if filter.CreatedFrom != "" && filter.CreatedTo != "" && filter.CreatedFrom > filter.CreatedTo {
+		return filter, fmt.Errorf("from must not be later than to")
+	}
 	switch filter.Status {
 	case "", "pending", "allowed", "denied", "timeout":
 	default:
 		return filter, fmt.Errorf("status must be pending, allowed, denied or timeout")
 	}
 	switch filter.DecisionSource {
-	case "", "model", "rule", "unknown":
+	case "", "model", "rule", "manual", "unknown":
 	default:
-		return filter, fmt.Errorf("decision_source must be model, rule or unknown")
+		return filter, fmt.Errorf("decision_source must be model, rule, manual or unknown")
 	}
 	return filter, nil
 }
@@ -421,9 +543,25 @@ func (s *Server) interceptGetJudgeConfig(w http.ResponseWriter, r *http.Request)
 
 // interceptSetJudgeConfig persists the judge configuration.
 func (s *Server) interceptSetJudgeConfig(w http.ResponseWriter, r *http.Request) {
-	var req intercept.JudgeConfig
-	if err := decode(r, &req); err != nil {
+	var raw json.RawMessage
+	if err := decode(r, &raw); err != nil {
 		writeErr(w, 400, err.Error())
+		return
+	}
+	var req intercept.JudgeConfig
+	if err := json.Unmarshal(raw, &req); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if _, present := fields["confidence_threshold"]; !present {
+		req.ConfidenceThreshold = 0.55
+	} else if req.ConfidenceThreshold < 0 || req.ConfidenceThreshold > 1 {
+		writeErr(w, 400, "confidence_threshold must be between 0 and 1")
 		return
 	}
 	switch req.FailAction {
@@ -438,8 +576,24 @@ func (s *Server) interceptSetJudgeConfig(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 400, "ask_timeout_action must be allow or deny")
 		return
 	}
+	switch req.IncompleteScriptAction {
+	case "":
+		req.IncompleteScriptAction = intercept.DefaultIncompleteScriptAction
+	case "ask", "model":
+	default:
+		writeErr(w, 400, "incomplete_script_action must be ask or model")
+		return
+	}
+	if err := req.ValidateRetry(); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	if err := s.m.interceptor.SetJudgeConfig(req); err != nil {
-		writeErr(w, 500, err.Error())
+		if strings.Contains(err.Error(), "confidence_threshold") {
+			writeErr(w, 400, err.Error())
+		} else {
+			writeErr(w, 500, err.Error())
+		}
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})

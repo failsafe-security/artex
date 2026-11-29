@@ -1,5 +1,4 @@
 "use client";
-
 import * as React from "react";
 
 import {
@@ -18,6 +17,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import type { FindingAssetKind, FindingAssetNode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -33,16 +33,16 @@ const KIND_ICON: Record<FindingAssetKind, LucideIcon> = {
   none: CircleDashedIcon,
 };
 
-const KIND_LABEL: Record<FindingAssetKind, string> = {
-  company: "Company",
-  root_domain: "Root domain",
-  subdomain: "Subdomain",
+const KIND_LABEL = (ui: UITranslate): Record<FindingAssetKind, string> => ({
+  company: ui("screen.409d0719010a46"),
+  root_domain: ui("screen.bc208f697acff9"),
+  subdomain: ui("screen.4b4788120c34db"),
   ip: "IP",
-  app: "App",
-  service: "Service",
-  endpoint: "Endpoint",
-  none: "Unlinked",
-};
+  app: ui("screen.63c73c4730f447"),
+  service: ui("screen.ec309ab207ef7f"),
+  endpoint: ui("screen.c80d519245a7e8"),
+  none: ui("screen.6b75a35393124b"),
+});
 
 // TreeNode is the tree assembled from the node array. The backend has already sorted
 // nodes (most findings under the same parent first), so we just attach them in array order.
@@ -196,6 +196,8 @@ export function AssetTree({
   findingTotal,
   onRefresh,
 }: AssetTreeProps) {
+  const { ui } = useUITranslation();
+
   const [keyword, setKeyword] = React.useState("");
   const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set());
   // Remember nodes the user collapsed manually, so "expand top level by default" does not reopen them on every refresh.
@@ -238,9 +240,9 @@ export function AssetTree({
     [isExpanded],
   );
 
-  let emptyHint = "No findings linked to assets under the current filter.";
-  if (loading) emptyHint = "Loading…";
-  else if (searching) emptyHint = "No matching assets.";
+  let emptyHint = ui("screen.e62adc3d64b53c");
+  if (loading) emptyHint = ui("screen.4927a53bcc886a");
+  else if (searching) emptyHint = ui("screen.19e42884b04f66");
 
   const rows: React.ReactNode[] = [];
   const pushRows = (list: TreeNode[]) => {
@@ -269,8 +271,8 @@ export function AssetTree({
             type="search"
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="Filter assets"
-            aria-label="Filter assets"
+            placeholder={ui("screen.4c705950098156")}
+            aria-label={ui("screen.4c705950098156")}
           />
           <InputGroupAddon>
             <SearchIcon aria-hidden="true" />
@@ -283,8 +285,8 @@ export function AssetTree({
             className="size-8 shrink-0 text-muted-foreground"
             onClick={onRefresh}
             disabled={loading}
-            aria-label="Refresh asset tree"
-            title="Refresh asset tree"
+            aria-label={ui("screen.e917acbdf123cd")}
+            title={ui("screen.e917acbdf123cd")}
           >
             <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} />
           </Button>
@@ -299,7 +301,7 @@ export function AssetTree({
           selected === null ? "bg-accent font-medium" : "hover:bg-accent/50",
         )}
       >
-        <span>All assets</span>
+        <span>{ui("screen.036f4b70eb7f43")}</span>
         <span className="text-xs tabular-nums text-muted-foreground">{findingTotal}</span>
       </button>
 
@@ -312,8 +314,9 @@ export function AssetTree({
 
       {truncated && (
         <p className="px-1 text-xs text-muted-foreground">
-          Too many assets; hidden {(droppedKinds ?? []).map((k) => KIND_LABEL[k as FindingAssetKind] ?? k).join(" / ")}
-          levels (counts are still included in the parent). Narrow the view with filters to see the full hierarchy.
+          {ui("screen.c8d003649b73d6")}
+          {(droppedKinds ?? []).map((k) => KIND_LABEL(ui)[k as FindingAssetKind] ?? k).join(" / ")}
+          {ui("screen.1c533dab29dc88")}
         </p>
       )}
     </div>
@@ -333,6 +336,8 @@ function AssetTreeRow({
   onToggle: () => void;
   onSelect: () => void;
 }) {
+  const { ui } = useUITranslation();
+
   const Icon = KIND_ICON[node.kind] ?? GlobeIcon;
   const hasChildren = node.children.length > 0;
   return (
@@ -348,7 +353,7 @@ function AssetTreeRow({
           type="button"
           onClick={onToggle}
           className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-          aria-label={open ? "Collapse" : "Expand"}
+          aria-label={open ? ui("screen.84a07f292f1f78") : ui("screen.00bd3960fea8ea")}
           aria-expanded={open}
         >
           <ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
@@ -360,23 +365,23 @@ function AssetTreeRow({
         type="button"
         onClick={onSelect}
         className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left"
-        title={`${KIND_LABEL[node.kind] ?? node.kind} · ${node.label}`}
+        title={`${KIND_LABEL(ui)[node.kind] ?? node.kind} · ${node.label}`}
       >
         <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className={cn("min-w-0 truncate", selected && "font-medium")}>{node.display}</span>
       </button>
       <span className="flex shrink-0 items-center gap-1 text-xs tabular-nums">
         {node.critical > 0 && (
-          <span className="text-rose-600" title={`Critical ${node.critical}`}>
+          <span className="text-rose-600" title={ui("screen.68b15a384cd9e0", { v0: node.critical })}>
             {node.critical}
           </span>
         )}
         {node.high > 0 && (
-          <span className="text-red-500" title={`High ${node.high}`}>
+          <span className="text-red-500" title={ui("screen.be7026df3cf53a", { v0: node.high })}>
             {node.high}
           </span>
         )}
-        <span className="text-muted-foreground" title={`${node.total} findings total`}>
+        <span className="text-muted-foreground" title={ui("screen.01ff867118a799", { v0: node.total })}>
           {node.total}
         </span>
       </span>

@@ -27,7 +27,9 @@ func Causef(code, short, format string, args ...any) *AbortCause {
 
 var (
 	// Task-level execution context.
-	AbortPausedByUser = cause("paused_by_user", "user paused the task",
+	AbortPausedBySchedule = cause("paused_by_schedule", "schedule window ended, task paused", "The task will resume in the next schedule window; this run has been stopped")
+	AbortPausedByProxy    = cause("paused_by_proxy", "global proxy failure, task paused", "The global egress proxy connection failed and the task has been paused; it continues automatically once the proxy recovers")
+	AbortPausedByUser     = cause("paused_by_user", "user paused the task",
 		"The user paused the task through the task control endpoint (POST /api/tasks/{id}/control, action=pause). This Planner/Worker run was cancelled deliberately; running intents return to the frontier (open) and are re-claimed and executed from scratch once the task is resumed")
 	AbortPausedByOrchestrator = cause("paused_by_orchestrator", "orchestration agent paused the task",
 		"The orchestration agent called the pause_task tool to pause this task. This Planner/Worker run was cancelled deliberately; running intents return to the frontier (open) and are executed again after the task is resumed")
@@ -37,6 +39,8 @@ var (
 		"On startup the backend restored the task's paused state from the status persisted in the database. This run was cancelled; normally no agent is running during the restore phase")
 	AbortGoalMet = cause("goal_met", "Planner judged the task goal met",
 		"The Planner judged the task goal met and set the task to done, then cancelled the Workers that were still running; those intents are marked stopped rather than failed")
+	AbortNoResultStop = cause("no_result_stop", "no-result stop grace period ran out",
+		"The task ran to its no-result checkpoint without meeting the required finding count and severity; after the 90-second wrap-up grace period a hard cancel was performed; the intents are marked exhausted, and facts and assets already written are kept")
 	AbortSettleDrainTimeout = cause("settle_drain_timeout", "timeout wrap-up grace period ran out",
 		"After the task reached its timeout, the engine waited for running Workers to wrap up gracefully, but the 90-second drain grace period was not enough, so a hard cancel was performed; the intents are marked exhausted, and facts and assets already written during wrap-up are kept")
 

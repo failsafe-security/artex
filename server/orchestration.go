@@ -11,6 +11,7 @@ import (
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 )
@@ -65,14 +66,17 @@ func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 // orchestrationTools returns the cross-task tool set. Bound per-agent via the
 // tools table (default: no binding — opt-in for orchestration agents).
 func (s *Server) orchestrationTools() []actool.CoreTool {
-	return []actool.CoreTool{
+	return append([]actool.CoreTool{
 		s.toolListTasks(),
 		s.toolListLLMProfiles(),
 		s.toolSpawnTask(),
 		s.toolPauseTask(),
+		s.toolResumeTask(),
 		s.toolGetTaskGraph(),
 		s.toolListTaskFindings(),
 		s.toolAddHint(),
+		s.toolSetTaskGoals(),
+		s.toolAddTaskIntent(),
 		s.toolGetWorkerTrace(),
 		s.toolListWorkerTraces(),
 		s.toolSearchWorkerTraces(),
@@ -80,7 +84,7 @@ func (s *Server) orchestrationTools() []actool.CoreTool {
 		s.toolUpdateFindingReport(),
 		s.toolGetFindingTraffic(),
 		s.toolBindFindingTraffic(),
-	}
+	}, s.findingCaseTools()...)
 }
 
 // --- schema helpers ---
@@ -148,6 +152,20 @@ func wrTool(name, desc string, schema map[string]any, run func(context.Context, 
 // delegateToTask resolves the `task_id` in the input, builds a ToolSet bound to
 // that task's store, strips task_id, and calls the chosen per-task tool — so the
 // cross-task read reuses the exact in-task logic against another task.
+func (s *Server) lookupTask(raw string) (*Task, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, false
+	}
+	if t, ok := s.m.Task(trimmed); ok {
+		return t, true
+	}
+	if id, ok := canonicalTaskID(trimmed); ok {
+		return s.m.Task(id)
+	}
+	return nil, false
+}
+
 func (s *Server) delegateToTask(ctx context.Context, in json.RawMessage, pick func(*agent.ToolSet) actool.CoreTool) (actool.Result, error) {
 	var head struct {
 		TaskID string `json:"task_id"`
@@ -156,19 +174,39 @@ func (s *Server) delegateToTask(ctx context.Context, in json.RawMessage, pick fu
 	if strings.TrimSpace(head.TaskID) == "" {
 		return actool.Errorf("task_id is required"), nil
 	}
-	t, ok := s.m.Task(head.TaskID)
+	t, ok := s.lookupTask(head.TaskID)
 	if !ok {
 		return actool.Errorf("task not found: " + head.TaskID), nil
+	}
+	if s.engine != nil {
+		if !s.engine.beginTaskOperation(t.ID) {
+			return actool.Errorf("the task is being deleted and cannot be operated on: " + t.ID), nil
+		}
+		defer s.engine.decInflight(t.ID)
 	}
 	var m map[string]json.RawMessage
 	_ = json.Unmarshal(in, &m)
 	delete(m, "task_id")
 	inner, _ := json.Marshal(m)
 	tsx := agent.NewToolSet(t.Store, "orchestrator")
+	if taskIDInt, err := strconv.ParseInt(t.ID, 10, 64); err == nil && taskIDInt > 0 {
+		tsx.SetTaskID(taskIDInt)
+	}
 	if s.m.Assets() != nil {
 		tsx.SetAssetStore(s.m.Assets(), s.m.Assets().Companies())
 	}
+	// A goal or intent added from another task's conversation must not lift a
+	// pause the operator, the schedule or a proxy failure put in place.
+	revive := func() {
+		if err := s.agentResumeBlocked(t); err != nil {
+			log.Printf("[revive] task %s stays paused: %v", t.ID, err)
+			return
+		}
+		s.reviveTask(t)
+	}
 	tsx.SetNotify(t.Notify)         // generic wake-up (write operations without a dedicated callback use it; a no-op for read tools)
+	tsx.SetResumeTask(revive)       // set_task_goals / add_task_intent → pull a finished/paused task back to running
+	tsx.SetNotifyGoal(t.NotifyGoal) // set_task_goals → record an "a human added N goals: ..." trigger and wake the planner
 	tsx.SetNotifyHint(t.NotifyHint) // add_hint → record an "a human added N strategic hints: ..." trigger and wake the planner
 	return pick(tsx).Call(ctx, inner, nil)
 }
@@ -177,10 +215,9 @@ func (s *Server) delegateToTask(ctx context.Context, in json.RawMessage, pick fu
 
 func (s *Server) toolListTasks() actool.CoreTool {
 	return roTool("list_tasks",
-		"List all tasks (id/description/goal/status/run duration/parent task/LLM profile). The orchestration agent uses it to keep the global picture, see which tasks have been stuck too long, and which LLM each one uses. Run duration: running = created→now, terminal = created→last activity (seconds). llm_profile: name of the profile used by the task's planner/worker; (active profile) = follows the globally active profile.",
+		"List all tasks (id/description/goal/status/run duration/parent task/LLM profile). The orchestration agent uses it to keep the global picture, see which tasks have been stuck too long, and which LLM each one uses. Run duration only accumulates actual execution time; time spent paused, queued or after a terminal state is not counted. llm_profile: name of the profile used by the task's planner/worker; (active profile) = follows the globally active profile.",
 		objSchema(map[string]any{}),
 		func(context.Context, json.RawMessage) (actool.Result, error) {
-			lastAct, _ := s.m.PG().LastActivityAll()
 			// id -> name to resolve each task's pinned LLM profile.
 			profName := map[int64]string{}
 			if profs, err := s.m.pg.ListProfiles(); err == nil {
@@ -191,16 +228,8 @@ func (s *Server) toolListTasks() actool.CoreTool {
 			out := make([]map[string]any, 0)
 			for _, t := range s.m.List() {
 				status := s.deriveTaskStatus(t)
-				end := lastAct[t.ExpID]
-				if live := s.engine.LastActivity(t.ID); live > end {
-					end = live
-				}
-				dur := int64(0)
-				if status == "running" {
-					dur = time.Now().Unix() - t.CreatedAt
-				} else if end > t.CreatedAt {
-					dur = end - t.CreatedAt
-				}
+				lifecycle := t.lifecycleSnapshot()
+				dur := taskRunSeconds(lifecycle.ActiveRunSeconds, lifecycle.RunSegmentStartedAt, time.Now().Unix(), status, lifecycle.Paused, lifecycle.Queued)
 				row := map[string]any{"id": t.ID, "description": t.Description, "goal": t.Goal, "status": status, "run_seconds": dur}
 				if t.ParentRef != "" {
 					row["parent_ref"] = t.ParentRef
@@ -249,17 +278,23 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 			"parent_ref":             strParam("Optional: parent task id (to link parent and child)"),
 			"source_task_ids":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": fmt.Sprintf("Optional: list of source task ids to inherit from read-only (at most %d). The subtask can reference, read-only, the assets/conclusions those tasks already established as its starting point; unlike parent_ref, which is a pure parent-child pointer, this is content inheritance.", db.MaxTaskSourceCount)},
 			"llm_profile_id":         map[string]any{"type": "integer", "description": "Optional: id of the LLM profile for this subtask's planner/worker (see list_llm_profiles); if omitted it inherits from the parent task, then falls back to the globally active profile"},
+			"no_result_seconds":      map[string]any{"type": "integer", "description": "Optional: after this many seconds of accumulated actual run time, check exactly once and stop the task if it has fewer qualifying findings than required. 0 = off; a positive value must be at least 60 seconds; paused and queued time is not counted"},
+			"no_result_min_findings": map[string]any{"type": "integer", "description": "Minimum number of distinct findings for the no-result stop, default 1; false positives are not counted"},
+			"no_result_min_severity": map[string]any{"type": "string", "enum": []string{"", "low", "medium", "high", "critical"}, "description": "Lowest finding severity that counts (that level and above); empty = any"},
 			"timeout_seconds":        map[string]any{"type": "integer", "description": "Optional: task-level timeout (seconds). When it expires a graceful wrap-up is triggered and the task enters the timeout terminal state; omitted or 0 = no time limit"},
 			"plan_heartbeat_seconds": map[string]any{"type": "integer", "description": "Optional: planner heartbeat trigger interval (seconds). Once this long has passed since the last planning round ended / the task started with no trigger in between → a planning round is triggered (deadlock fallback + wake-up to supervise in-flight workers). Omitted or 0 = default 600 (10min);"},
 			"seed_first_intent":      map[string]any{"type": "boolean", "description": "Optional: may be turned on for simple tasks; a seed intent (content = description + goal) is dispatched at creation so a worker starts testing right away without waiting for the first planner round; default false (the standard plan-then-execute flow)."},
 		}, "description", "goal"),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Description          string          `json:"description"`
 				Goal                 string          `json:"goal"`
 				ParentRef            string          `json:"parent_ref"`
 				SourceTaskIDs        []string        `json:"source_task_ids"`
 				LLMProfileID         json.RawMessage `json:"llm_profile_id"`
+				NoResultSeconds      int             `json:"no_result_seconds"`
+				NoResultMinFindings  int             `json:"no_result_min_findings"`
+				NoResultMinSeverity  string          `json:"no_result_min_severity"`
 				TimeoutSeconds       int             `json:"timeout_seconds"`
 				PlanHeartbeatSeconds int             `json:"plan_heartbeat_seconds"`
 				SeedFirstIntent      bool            `json:"seed_first_intent"`
@@ -307,9 +342,43 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 			if pin != nil {
 				llmIDs = []int64{*pin}
 			}
+			name := ""
+			autoTitleEnabled := s.m.pg.GetBool(db.SettingTaskAutoTitle, false)
+			if autoTitleEnabled {
+				if err := ctx.Err(); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				active, activeErr := s.m.pg.ActiveProfile()
+				if activeErr != nil {
+					log.Printf("[auto-title] active profile lookup failed: %v", activeErr)
+				} else if active == nil {
+					log.Printf("[auto-title] no active profile")
+				} else if prov, _, providerOK := s.providerForProfile(active.ID); providerOK {
+					titleCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+					defer cancel()
+					generated, titleErr := agent.GenerateAutoTitle(titleCtx, prov, a.Description+"\n"+a.Goal)
+					if err := ctx.Err(); err != nil {
+						return actool.Errorf(err.Error()), nil
+					}
+					if titleErr == nil {
+						name = generated
+					} else {
+						log.Printf("[auto-title] task title generation failed: %v", titleErr)
+					}
+				} else {
+					log.Printf("[auto-title] task provider unavailable for active profile %d", active.ID)
+				}
+			}
+			if autoTitleEnabled {
+				if err := ctx.Err(); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+			}
 			t, err := s.m.CreateTaskWithOptions(a.Description, a.Goal, db.TaskCreateOptions{
-				SourceTaskIDs:        sourceIDs,
-				LLMProfileIDs:        llmIDs,
+				Name:            name,
+				SourceTaskIDs:   sourceIDs,
+				LLMProfileIDs:   llmIDs,
+				NoResultSeconds: a.NoResultSeconds, NoResultMinFindings: a.NoResultMinFindings, NoResultMinSeverity: a.NoResultMinSeverity,
 				TimeoutSeconds:       a.TimeoutSeconds,
 				PlanHeartbeatSeconds: a.PlanHeartbeatSeconds,
 			})
@@ -349,6 +418,39 @@ func (s *Server) toolPauseTask() actool.CoreTool {
 		})
 }
 
+func (s *Server) toolResumeTask() actool.CoreTool {
+	return wrTool("resume_task",
+		"Resume a paused task, or reopen in place a finished task (done/failed/timeout) that still has unmet goals or open intents to execute, and continue running it (keeps the existing exploration graph, findings and frontier; no duplicate task is created). When the user asks to continue/reopen an existing task, prefer this tool (or set_task_goals / add_task_intent); do not start a duplicate task with spawn_task.",
+		objSchema(map[string]any{"task_id": strParam("Id of the task to resume/reopen; may be omitted in an in-task main Agent conversation (defaults to the current task)")}),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				TaskID string `json:"task_id"`
+			}
+			_ = json.Unmarshal(in, &a)
+			rawID := strings.TrimSpace(a.TaskID)
+			if info := agent.RunInfoFrom(ctx); info.TaskID > 0 {
+				curID := strconv.FormatInt(info.TaskID, 10)
+				if rawID == "" {
+					rawID = curID
+				} else if canon, ok := canonicalTaskID(rawID); !ok || canon != curID {
+					return actool.Errorf(fmt.Sprintf("currently in the context of task #%s; only the current task can be resumed", curID)), nil
+				}
+			}
+			if rawID == "" {
+				return actool.Errorf("task_id is required"), nil
+			}
+			t, ok := s.lookupTask(rawID)
+			if !ok {
+				return actool.Errorf("task not found: " + rawID), nil
+			}
+			res, err := s.resumeOrReopenTask(t, agent.AbortPausedByOrchestrator)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			return jsonResult(map[string]any{"task_id": t.ID, "status": res.Status, "queued": res.Queued})
+		})
+}
+
 func (s *Server) toolGetTaskGraph() actool.CoreTool {
 	return roTool("get_task_graph", "Read the exploration graph overview of the given task (same as graph_overview: asset counts/frontier/findings/coverage, etc.); specify the task with task_id.",
 		objSchema(map[string]any{"task_id": strParam("Task id")}, "task_id"),
@@ -377,6 +479,38 @@ func (s *Server) toolAddHint() actool.CoreTool {
 		}, "task_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).AddHintTool)
+		})
+}
+
+func (s *Server) toolSetTaskGoals() actool.CoreTool {
+	return wrTool("set_task_goals",
+		"Add exploration goals to the given task: writes them into the task graph and automatically brings a finished/paused task back to the running state to continue planning and execution (keeps the existing graph and findings; no new task is needed).\n"+
+			"★Prefer batching: put several goals into the goals array and submit them in one call (the returned ids has the same length and order; failed items have id=0; see errors for details); for a single goal omit goals and give the top-level text directly.",
+		objSchema(map[string]any{
+			"task_id":   strParam("Task id"),
+			"goals":     map[string]any{"type": "array", "description": "[Prefer this] Array of goals to add, processed in order. Each element: text (required; one independently verifiable final goal) + vulnclass (optional).", "items": objSchema(map[string]any{"text": strParam("One independently verifiable final goal"), "vulnclass": strParam("Optional: the corresponding vulnerability class, e.g. SQLi/IDOR")}, "text")},
+			"text":      strParam("[Single] One independently verifiable final goal"),
+			"vulnclass": strParam("[Single] The corresponding vulnerability class (if clear), e.g. SQLi/IDOR; may be left empty for business-logic goals"),
+		}, "task_id"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			return s.delegateToTask(ctx, in, (*agent.ToolSet).SetGoalsTool)
+		})
+}
+
+func (s *Server) toolAddTaskIntent() actool.CoreTool {
+	return wrTool("add_task_intent",
+		"Issue exploration intents directly to the given task: writes them into the frontier and automatically brings a finished/paused task back to the running state so workers claim and execute them (keeps the existing graph and findings; no new task is needed).\n"+
+			"★Prefer batching: put several directions into the intents array and submit them in one call (the returned ids has the same length and order; failed items have id=0; see errors for details); for a single intent omit intents and give the top-level summary directly.",
+		objSchema(map[string]any{
+			"task_id":    strParam("Task id"),
+			"intents":    map[string]any{"type": "array", "description": "[Prefer this] Array of exploration directions to add; each element has the same fields as the top level (summary/asset_ids/parent_ids/priority).", "items": objSchema(map[string]any{"summary": strParam("Summary of the exploration direction"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "parent_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "priority": map[string]any{"type": "integer"}}, "summary")},
+			"summary":    strParam("[Single] One sentence describing this exploration direction: what to do + why"),
+			"asset_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Target asset ids (optional, 0/1/many)"},
+			"parent_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Upstream anchor fact/finding node ids (optional, 0/1/many; leave empty for a brand-new top-level direction)"},
+			"priority":   map[string]any{"type": "integer", "description": "Priority 0-10, default 5; 8-10 is recommended for urgent directly submitted intents"},
+		}, "task_id"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			return s.delegateToTask(ctx, in, (*agent.ToolSet).AddIntentTool)
 		})
 }
 
@@ -444,6 +578,25 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			if nodeID <= 0 {
 				return actool.Errorf("invalid finding_id"), nil
 			}
+			fid, err := s.m.pg.FindingIDByNodeID(nodeID)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			if fid > 0 {
+				if err := s.checkCaseReviewScope(ctx, "update_finding_report", findingCaseRequest{FindingID: json.RawMessage(i64s(fid))}); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				if f, err := s.m.pg.GetFinding(fid); err == nil && f != nil && f.TaskID != nil {
+					if err := s.archiveFindingScreenshots(*f.TaskID, a.Report); err != nil {
+						return actool.Errorf("failed to archive the report screenshots: " + err.Error()), nil
+					}
+				}
+				if conversationID := intercept.ConvIDFromContext(ctx); conversationID > 0 {
+					if err := s.m.pg.SetFindingReportConversationID(fid, conversationID); err != nil {
+						return actool.Errorf("failed to link the report conversation: " + err.Error()), nil
+					}
+				}
+			}
 			n, err := s.m.pg.SetFindingReportVersionByNodeID(ctx, nodeID, a.Report, a.EvidenceVersion)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
@@ -472,6 +625,17 @@ func (s *Server) deriveTaskStatus(t *Task) string {
 // orchestrationToolSeeds seeds the cross-task tools into the tools table so they
 // are bindable per-agent (default: bound to nobody — opt-in for orchestration
 // agents). First-insert only, like the traffic seeds.
+func defaultOrchestrationToolBindings(name string) json.RawMessage {
+	switch {
+	case name == "resume_task":
+		return json.RawMessage(`["auto","mainagent"]`)
+	case name == "bind_finding_traffic" || strings.Contains(name, "finding_case") || name == "search_finding_duplicates" || name == "get_finding_record" || name == "merge_finding_records":
+		return json.RawMessage(`["reporter"]`)
+	default:
+		return json.RawMessage(`["auto"]`)
+	}
+}
+
 func (s *Server) seedOrchestrationTools() {
 	// task-op + platform tools default-bind to the built-in Auto agent (it exists to operate
 	// the platform). SeedTool only takes effect on first insert; rows already seeded in old DBs
@@ -479,11 +643,7 @@ func (s *Server) seedOrchestrationTools() {
 	autoAgents, _ := json.Marshal([]string{"auto"})
 	for _, t := range s.orchestrationTools() {
 		schema, _ := json.Marshal(t.InputSchema())
-		bindings := autoAgents
-		if t.Name() == "bind_finding_traffic" {
-			bindings = json.RawMessage(`["reporter"]`)
-		}
-		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, bindings)
+		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, defaultOrchestrationToolBindings(t.Name()))
 	}
 	for _, t := range s.platformTools() {
 		schema, _ := json.Marshal(t.InputSchema())
@@ -491,6 +651,7 @@ func (s *Server) seedOrchestrationTools() {
 	}
 	s.refreshBuiltinToolSchemas()
 	s.seedAutoDefaultBindings()
+	s.seedTaskReopenBindings()
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
 	s.seedCompanyScopeRebind()
@@ -499,16 +660,81 @@ func (s *Server) seedOrchestrationTools() {
 	s.seedAutoReportFindingBinding()
 	s.unbindGoalMetDefault()
 	s.reseedGoalsPrompt()             // goals prompt gained the "extract operation constraints" step → append a new default version on old DBs (one-shot)
-	s.reseedMainAgentPrompt()         // mainagent prompt gained "after goals are met, add_intent asks back whether to create a goal" (one-shot)
+	s.reseedAutoPrompt()              // auto prompt gained resume_task/set_task_goals/add_task_intent and the continue-in-place principle (one-shot)
+	s.reseedMainAgentPrompt()         // mainagent prompt gained the resume_task guidance (one-shot)
 	s.reseedPlannerPrompt()           // planner prompt: rewrote the valid reasons for "0 intents" + added a quantified acceptance check (one-shot)
 	s.reseedWorkerPrompt()            // worker prompt: added an evidence threshold for negative conclusions (one-shot)
 	s.seedReporterAgent()             // pre-seed the "Report Writer" agent + tool bindings + finding trigger (one-shot)
 	s.upgradeReporterTriggerMessage() // backfill migration for old DBs: make the reporter pass evidence_version back (one-shot)
-	s.seedFindingTrafficTools()       // add the optional evidence parameter and the read-only evidence tools, preserving user configuration
+	s.migrateReporterWorkflow()       // repair reproduction tool/prompt bindings left over in old DBs
+	if s.m.pg.GetBool(settingBrowserScreenshot, defaultBrowserScreenshot) {
+		// Re-apply the opt-in after startup seeding so an existing database gets
+		// both reporter visibility and the repaired Playwright launch arguments.
+		if err := s.setReporterBrowserScreenshotVisibility(true); err != nil {
+			log.Printf("[reporter] failed to sync the screenshot MCP launch configuration: %v", err)
+		}
+	}
+	s.seedFindingTrafficTools() // add the optional evidence parameter and the read-only evidence tools, preserving user configuration
 	s.seedFindingWorkflowTools()
+	s.seedFindingCaseTools()
 	// Note: pentest's default tool bindings need no migration -- on a fresh initialization
 	// BuiltinToolSeeds already seeds list_assets/insert_assets/report_finding/list_findings/
 	// list_companies together with pentest (the project has no old DBs yet, so no migration).
+}
+
+// migrateReporterWorkflow repairs databases created by the short-lived
+// structured-reproduction reporter. That workflow referenced
+// update_finding_reproduction, which is no longer a runtime tool; leaving the
+// old prompt/trigger in place makes a newly reported vulnerability fail after
+// all evidence has already been collected. User-authored reporter prompts are
+// preserved unless they contain the removed tool contract.
+func (s *Server) migrateReporterWorkflow() {
+	const flag = "reporter_workflow_markdown_v2"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }()
+
+	reporter, err := s.m.pg.GetAgentByKey("reporter")
+	if err != nil || reporter == nil {
+		return
+	}
+	if current, err := s.m.pg.CurrentPrompt(reporter.ID); err == nil &&
+		(strings.Contains(current, "update_finding_reproduction") || strings.Contains(current, "漏洞步骤编写 agent")) {
+		if _, err := s.m.pg.ResetPromptToDefault(reporter.ID, agent.ReporterDefaultPrompt); err != nil {
+			log.Printf("[reporter] failed to migrate the legacy prompt: %v", err)
+		} else {
+			log.Printf("[reporter] migrated the legacy reproduction-steps prompt to the Markdown report workflow")
+		}
+	}
+
+	// Only add the bindings the current report workflow needs; do not overwrite other configuration the administrator already has.
+	_ = s.m.pg.AddAgentToToolBinding("reporter", []string{
+		"update_finding_report", "get_finding_traffic", "bind_finding_traffic",
+		"get_task_node_detail", "list_task_findings", "get_task_worker_trace",
+		"list_task_worker_traces", "search_task_worker_traces", "get_task_graph",
+	})
+	// The old row stays in the tool catalog for historical audit, but must no longer be advertised or called at runtime.
+	if _, err := s.m.pg.Exec(`UPDATE tools SET enabled=false, updated_at=now() WHERE key='update_finding_reproduction' AND system`); err != nil {
+		log.Printf("[reporter] failed to disable the legacy reproduction tool: %v", err)
+	}
+
+	triggers, err := s.m.pg.ListTriggersFor("reporter")
+	if err != nil {
+		log.Printf("[reporter] failed to read the triggers: %v", err)
+		return
+	}
+	for _, t := range triggers {
+		if !t.OnToolCall || !strings.Contains(t.ToolCallMessage, "update_finding_reproduction") {
+			continue
+		}
+		t.ToolCallMessage = reporterToolCallMessage
+		if err := s.m.pg.UpdateTrigger(t); err != nil {
+			log.Printf("[reporter] failed to migrate the legacy trigger: %v", err)
+			continue
+		}
+		log.Printf("[reporter] migrated the legacy reproduction trigger to the report-saving workflow")
+	}
 }
 
 // refreshBuiltinToolSchemas propagates code schema/description changes on the
@@ -517,7 +743,7 @@ func (s *Server) seedOrchestrationTools() {
 // reaches an old DB otherwise. Preserves each tool's agent binding + enabled flag.
 // Bump the flag whenever these tools' schemas/descriptions change in code.
 func (s *Server) refreshBuiltinToolSchemas() {
-	const flag = "tool_schema_refresh_v7_list_facts_paging"
+	const flag = "tool_schema_refresh_v9_task_reopen_tools"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
@@ -611,7 +837,7 @@ func (s *Server) reseedGoalsPrompt() {
 // done only once. Fresh DBs need nothing (SeedPromptIfEmpty already seeded the latest default).
 // Exactly isomorphic to reseedGoalsPrompt.
 func (s *Server) reseedMainAgentPrompt() {
-	const flag = "mainagent_prompt_goalless_intent_v1"
+	const flag = "mainagent_prompt_task_reopen_v2"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
@@ -633,6 +859,32 @@ func (s *Server) reseedMainAgentPrompt() {
 		return
 	}
 	log.Printf("[prompts] appended a new default version of the mainagent prompt (adds asking back whether to create a goal after goals are met, one-shot)")
+}
+
+// reseedAutoPrompt refreshes the auto prompt to the CURRENT CODE DEFAULT -- it gains resume_task /
+// set_task_goals / add_task_intent and the principle "continue in place rather than create a new task".
+func (s *Server) reseedAutoPrompt() {
+	const flag = "auto_prompt_task_reopen_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }()
+	a, err := s.m.pg.GetAgentByKey("auto")
+	if err != nil || a == nil {
+		return
+	}
+	tmpl := agent.BuiltinPromptSeeds()["auto"]
+	if tmpl == "" {
+		return
+	}
+	if cur, err := s.m.pg.CurrentPrompt(a.ID); err == nil && cur == tmpl {
+		return
+	}
+	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
+		log.Printf("[prompts] failed to refresh the auto prompt to the new default: %v", err)
+		return
+	}
+	log.Printf("[prompts] appended a new default version of the auto prompt (adds resume_task/set_task_goals/add_task_intent, one-shot)")
 }
 
 // reseedPlannerPrompt refreshes the planner prompt to the CURRENT CODE DEFAULT -- the default body
@@ -946,6 +1198,25 @@ func (s *Server) seedAutoDefaultBindings() {
 	keys = append(keys, "insert_assets", "add_company_scope", "list_assets")
 	if err := s.m.pg.AddAgentToToolBinding("auto", keys); err != nil {
 		log.Printf("[auto] default binding failed: %v", err)
+		return
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+}
+
+// seedTaskReopenBindings adds the task reopen/steering orchestration tools to
+// existing DBs ONCE (guarded by a settings flag), without re-adding unrelated
+// tools a user may have deliberately unbound.
+func (s *Server) seedTaskReopenBindings() {
+	const flag = "task_reopen_bindings_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	if err := s.m.pg.AddAgentToToolBinding("auto", []string{"resume_task", "set_task_goals", "add_task_intent"}); err != nil {
+		log.Printf("[auto] default binding of the task reopen/steering tools failed: %v", err)
+		return
+	}
+	if err := s.m.pg.AddAgentToToolBinding("mainagent", []string{"resume_task"}); err != nil {
+		log.Printf("[mainagent] default binding of resume_task failed: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")

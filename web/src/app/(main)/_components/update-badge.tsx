@@ -5,6 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 
 import { ArrowUpCircleIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { api } from "@/lib/api";
 
@@ -21,6 +22,7 @@ import { api } from "@/lib/api";
  * will see the reason after opening settings and clicking "Check for updates".
  */
 export function UpdateBadge() {
+  const { t } = useTranslation();
   const [latest, setLatest] = React.useState("");
 
   React.useEffect(() => {
@@ -44,7 +46,7 @@ export function UpdateBadge() {
   return (
     <Link
       href="/system/settings"
-      title={`New version ${latest} available, click to update`}
+      title={t("update.hint", { version: latest })}
       className="inline-flex items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 font-medium text-primary-foreground text-xs transition-opacity hover:opacity-90"
     >
       {/* Breathing dot: the top bar is busy, so plain text gets overlooked; the animation makes it obvious at a glance. */}
@@ -53,8 +55,10 @@ export function UpdateBadge() {
         <span className="relative inline-flex size-1.5 rounded-full bg-primary-foreground" />
       </span>
       <ArrowUpCircleIcon className="size-3.5" />
-      <span className="hidden sm:inline">New version {latest}</span>
-      <span className="sm:hidden">New version</span>
+      <span className="hidden sm:inline">
+        {t("update.available")} {latest}
+      </span>
+      <span className="sm:hidden">{t("update.available")}</span>
     </Link>
   );
 }

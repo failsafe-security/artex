@@ -200,7 +200,7 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 				}, "type"),
 			},
 		}, "assets"),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
 				return actool.Errorf("insert_assets not enabled: AssetStore is not initialized"), nil
 			}
@@ -336,6 +336,15 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 				if err != nil {
 					errs = append(errs, errEntry{Index: i, Error: err.Error()})
 					continue
+				}
+				if intelligenceEnabled() && typ == "service" && taskID > 0 {
+					for _, auth := range item.Auth {
+						raw, _ := json.Marshal(auth)
+						input := db.IntelligenceInput{Kind: "credential", Title: fmt.Sprintf("Authentication info for service #%d", id), Content: string(raw), Evidence: fmt.Sprintf("reported via insert_assets, service asset #%d, source intent #%d", id, t.ownerNode), Confidence: "observed", Status: "unverified", AssetIDs: []int64{id}}
+						if _, err := t.saveIntelligence(ctx, 0, input); err != nil {
+							errs = append(errs, errEntry{Index: i, Error: "asset saved, credential intelligence not saved: " + err.Error()})
+						}
+					}
 				}
 				results = append(results, result{Index: i, ID: id, Type: typ})
 				t.writes.Assets++
@@ -530,7 +539,7 @@ func (t *ToolSet) listUntestedAssets() actool.CoreTool {
 func (t *ToolSet) listAssets() actool.CoreTool {
 	return readTool(
 		"list_assets",
-		"Query the asset store: search with a DSL expression, or fetch directly by id/ids; pagination is supported. Returns only assets within the test scope of THIS TASK AND DIRECTLY LINKED TASKS.\n"+
+		"Query the asset store: search with a DSL expression, or fetch directly by id/ids; pagination is supported. By default returns only the assets of this task and directly linked tasks; once the user enables \"Share global assets\", global assets can be queried.\n"+
 			"DSL: field=value fuzzy (ILIKE) | field==value exact | field!=value exclude | numeric fields support > >= < <= | bare word = full-text fuzzy; combine with AND/OR (AND binds tighter), parentheses may be used for grouping. The asset type goes in the separate type parameter, not in the DSL.\n"+
 			"When id/ids is not passed, dsl must be non-empty (an unconditional full query is not allowed).\n"+
 			"Available fields: domain (root/sub/service domain), root_domain, ip, url, page_title, icp, service_name, app_name, method (e.g. GET/POST), service_type (http|other), record_type (e.g. A/CNAME), technology (array; = fuzzy, == exact), port/status_code/company_id (integers).\n"+
@@ -587,7 +596,7 @@ func (t *ToolSet) listAssets() actool.CoreTool {
 func (t *ToolSet) listCompanies() actool.CoreTool {
 	return readTool(
 		"list_companies",
-		"List the COMPANIES in the asset store together with their asset scope and the number of assets attributed to them. Use it to see which companies exist and "+
+		"List the COMPANIES visible to the current task together with their asset scope and the number of visible assets; once \"Share global assets\" is enabled, global companies can be queried. Use it to see which companies exist and "+
 			"to get a company_id (used when insert_assets links an app, or when list_assets filters by company_id). "+
 			"Optionally search does a fuzzy filter on the company name (case-insensitive); leave it empty to return all.",
 		obj(map[string]any{
@@ -601,7 +610,7 @@ func (t *ToolSet) listCompanies() actool.CoreTool {
 				Search string `json:"search"`
 			}
 			_ = json.Unmarshal(in, &a)
-			cos, err := t.cs.ListCompanies()
+			cos, err := t.cs.ListCompaniesForTask(t.taskID)
 			if err != nil {
 				return actool.Errorf("failed to query companies: " + err.Error()), nil
 			}
@@ -645,7 +654,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 	return []actool.CoreTool{
 		// list_findings is kept: before reporting a finding, check this task's confirmed findings first so the same finding is not reported twice.
 		t.listFindings(),
-		t.addFinding(), t.recordFact(),
+		t.addFinding(), t.recordFact(), t.recordIntelligence(),
 		// asset management (handlers guard nil store internally).
 		// add_company_scope is not given to workers: defining a company's asset scope is the job of the planner/main agent/Auto, a worker only carries out exploration.
 		t.insertAssets(), t.listAssets(),
@@ -674,7 +683,7 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		t.setConstraints(),
 		// asset management (handlers guard nil store internally)
 		t.insertAssets(), t.addCompanyScope(), t.listAssets(),
-		t.addFinding(), t.recordFact(),
+		t.addFinding(), t.recordFact(), t.recordIntelligence(),
 		t.addTaskScope(),
 		// list_untested_assets: look up untested assets within this task's scope on demand (type + pagination) and decide independently whether to test them.
 		t.listUntestedAssets(),

@@ -120,21 +120,21 @@ func extractToken(r *http.Request) string {
 }
 
 // requireAuth wraps h with JWT validation.
-// /api/auth/* and /api/health are exempt.
+// /api/auth/*, /api/health and the Basic Auth gate check are exempt.
 func (s *Server) requireAuth(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if strings.HasPrefix(p, "/api/auth/") || p == "/api/health" {
+		if strings.HasPrefix(p, "/api/auth/") || p == "/api/health" || p == "/api/basic-auth/check" {
 			h.ServeHTTP(w, r)
 			return
 		}
 		tok := extractToken(r)
 		if tok == "" {
-			writeErr(w, 401, "unauthorized")
+			writeProductError(w, 401, "unauthorized", "unauthorized", nil)
 			return
 		}
 		if !verifyJWT(tok, s.jwtKey) {
-			writeErr(w, 401, "token is invalid or expired")
+			writeProductError(w, 401, "token_expired", "token is invalid or expired", nil)
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -152,7 +152,7 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, _, err := pg.GetSetting(authPassKey)
 	if err != nil {
-		writeErr(w, 503, errDataSourceUnavailable)
+		writeProductError(w, 503, "data_unavailable", errDataSourceUnavailable, nil)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"initialized": hash != ""})
@@ -166,27 +166,28 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 	}
 	existing, _, err := pg.GetSetting(authPassKey)
 	if err != nil {
-		writeErr(w, 503, errDataSourceUnavailable)
+		writeProductError(w, 503, "data_unavailable", errDataSourceUnavailable, nil)
 		return
 	}
 	if existing != "" {
-		writeErr(w, 403, "password already set")
+		writeProductError(w, 403, "password_already_set", "password already set", nil)
 		return
 	}
 	var req struct {
 		Password string `json:"password"`
 	}
 	if err := decode(r, &req); err != nil || req.Password == "" {
-		writeErr(w, 400, "password must not be empty")
+		writeProductError(w, 400, "password_required", "password must not be empty", nil)
 		return
 	}
 	if msg := validatePassword(req.Password); msg != "" {
-		writeErr(w, 400, msg)
+		code, params := passwordValidationCode(req.Password)
+		writeProductError(w, 400, code, msg, params)
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		writeErr(w, 500, "password hashing failed")
+		writeProductError(w, 500, "password_hash_failed", "password hashing failed", nil)
 		return
 	}
 	// Use INSERT ... ON CONFLICT DO NOTHING rather than an upsert: the GetSetting above
@@ -196,16 +197,16 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 	// by a fault.
 	inserted, err := pg.InsertSettingIfAbsent(authPassKey, string(hash))
 	if err != nil {
-		writeErr(w, 500, "save failed: "+err.Error())
+		writeProductError(w, 500, "save_failed", "save failed: "+err.Error(), nil)
 		return
 	}
 	if !inserted {
-		writeErr(w, 403, "password already set")
+		writeProductError(w, 403, "password_already_set", "password already set", nil)
 		return
 	}
 	tok, err := signJWT(s.jwtKey)
 	if err != nil {
-		writeErr(w, 500, "token generation failed")
+		writeProductError(w, 500, "token_failed", "token generation failed", nil)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"token": tok})
@@ -220,7 +221,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !verifyJWT(extractToken(r), s.jwtKey) {
-		writeErr(w, 401, "unauthorized")
+		writeProductError(w, 401, "unauthorized", "unauthorized", nil)
 		return
 	}
 	var req struct {
@@ -228,37 +229,38 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		NewPassword string `json:"new_password"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "malformed request")
+		writeProductError(w, 400, "invalid_request", "malformed request", nil)
 		return
 	}
 	if req.NewPassword == "" {
-		writeErr(w, 400, "new password must not be empty")
+		writeProductError(w, 400, "new_password_required", "new password must not be empty", nil)
 		return
 	}
 	if msg := validatePassword(req.NewPassword); msg != "" {
-		writeErr(w, 400, msg)
+		code, params := passwordValidationCode(req.NewPassword)
+		writeProductError(w, 400, code, msg, params)
 		return
 	}
 	hash, ok, err := pg.GetSetting(authPassKey)
 	if err != nil {
-		writeErr(w, 503, errDataSourceUnavailable)
+		writeProductError(w, 503, "data_unavailable", errDataSourceUnavailable, nil)
 		return
 	}
 	if !ok || hash == "" {
-		writeErr(w, 403, "password not initialized; set a password first")
+		writeProductError(w, 403, "password_not_initialized", "password not initialized; set a password first", nil)
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.OldPassword)); err != nil {
-		writeErr(w, 401, "current password is incorrect")
+		writeProductError(w, 401, "current_password_incorrect", "current password is incorrect", nil)
 		return
 	}
 	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
-		writeErr(w, 500, "password hashing failed")
+		writeProductError(w, 500, "password_hash_failed", "password hashing failed", nil)
 		return
 	}
 	if err := pg.SetSetting(authPassKey, string(newHash)); err != nil {
-		writeErr(w, 500, "save failed: "+err.Error())
+		writeProductError(w, 500, "save_failed", "save failed: "+err.Error(), nil)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
@@ -275,30 +277,37 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "malformed request")
+		writeProductError(w, 400, "invalid_request", "malformed request", nil)
 		return
 	}
 	if req.Username != "ARTEX" {
-		writeErr(w, 401, "incorrect username or password")
+		writeProductError(w, 401, "invalid_credentials", "incorrect username or password", nil)
 		return
 	}
 	hash, ok, err := pg.GetSetting(authPassKey)
 	if err != nil {
-		writeErr(w, 503, errDataSourceUnavailable)
+		writeProductError(w, 503, "data_unavailable", errDataSourceUnavailable, nil)
 		return
 	}
 	if !ok || hash == "" {
-		writeErr(w, 403, "password not initialized; set a password first")
+		writeProductError(w, 403, "password_not_initialized", "password not initialized; set a password first", nil)
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
-		writeErr(w, 401, "incorrect username or password")
+		writeProductError(w, 401, "invalid_credentials", "incorrect username or password", nil)
 		return
 	}
 	tok, err := signJWT(s.jwtKey)
 	if err != nil {
-		writeErr(w, 500, "token generation failed")
+		writeProductError(w, 500, "token_failed", "token generation failed", nil)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"token": tok})
+}
+
+func passwordValidationCode(password string) (string, map[string]any) {
+	if utf8.RuneCountInString(password) < minPasswordRunes {
+		return "password_too_short", map[string]any{"min": minPasswordRunes}
+	}
+	return "password_too_long", map[string]any{"max": maxPasswordBytes}
 }

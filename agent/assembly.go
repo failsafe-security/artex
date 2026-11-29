@@ -7,6 +7,7 @@ import (
 	"log"
 	"runtime/debug"
 
+	"github.com/Autumn-27/artex/internal/toolguard"
 	actool "github.com/Autumn-27/norma/tool"
 )
 
@@ -16,6 +17,9 @@ import (
 // UnlockSkill unlocks a named skill's MCPs — hosts call it to rebuild the unlock set
 // from history on a resumed session (design doc C2).
 type DeferredInfo struct {
+	IntelligenceGuidance string
+	CaseGuidance         string // independent of optional traffic binding
+
 	FindingGuidance string            // derived from the final permitted tools, including DB overrides
 	Deferred        []string          // all MCP tool names (schema withheld)
 	GlobalNames     []string          // MCP names to list in the system-prompt block
@@ -60,11 +64,31 @@ func AugmentTools(ctx context.Context, agentKey string, base []actool.CoreTool) 
 	if ToolResolve != nil {
 		out = ToolResolve(ctx, agentKey, out)
 	}
+	if agentKey == "reporter" && isFindingCaseReview(ctx) {
+		out = historicalFindingCaseTools(out)
+	}
 	out, def.FindingGuidance = findingWorkflowTools(agentKey, out)
+	out, def.CaseGuidance = findingCaseWorkflow(agentKey, out)
+	out, def.IntelligenceGuidance = intelligenceWorkflow(ctx, out)
+	if agentKey == "reporter" && isFindingCaseReview(ctx) {
+		def.FindingGuidance = ""
+		def.CaseGuidance += historicalFindingReviewGuidance
+	}
 	for i, t := range out {
 		out[i] = guardPanic(t)
 	}
 	return out, def, cleanup
+}
+
+// Install the guarded handler before ToolResolve decorates it with DB defaults.
+func guardedDefaultTools() []actool.CoreTool {
+	tools := actool.DefaultTools()
+	for i, t := range tools {
+		if t.Name() == "Bash" {
+			tools[i] = toolguard.NewBash()
+		}
+	}
+	return tools
 }
 
 // guardPanic turns a panicking tool handler into an ordinary tool error. The

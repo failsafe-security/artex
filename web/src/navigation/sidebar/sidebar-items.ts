@@ -5,6 +5,7 @@ import {
   Bot,
   Brain,
   Bug,
+  CalendarClock,
   ClipboardList,
   FolderOpen,
   FolderSync,
@@ -14,6 +15,7 @@ import {
   Network,
   Plug,
   Radio,
+  Repeat,
   ScrollText,
   Settings2,
   ShieldAlert,
@@ -69,8 +71,10 @@ export const sidebarItems: NavGroup[] = [
       { id: "dashboard", title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
       { id: "chat", title: "Chat", url: "/chat", icon: MessageSquare },
       { id: "tasks", title: "Tasks", url: "/function/tasks", icon: Target },
+      { id: "schedules", title: "Schedules", url: "/function/schedules", icon: CalendarClock },
       { id: "findings", title: "Findings", url: "/function/findings", icon: Bug },
       { id: "traffic", title: "Traffic", url: "/function/traffic", icon: Activity },
+      { id: "repeater", title: "Repeater", url: "/function/repeater", icon: Repeat },
       { id: "commands", title: "Tool execution", url: "/function/commands", icon: Terminal },
       { id: "llm-records", title: "LLM recordings", url: "/function/llm-records", icon: Radio },
       { id: "assets", title: "Assets", url: "/function/assets", icon: Network },
@@ -96,3 +100,16 @@ export const sidebarItems: NavGroup[] = [
     ],
   },
 ];
+
+// Rebuild display labels when the active language changes; IDs and URLs stay stable.
+export function getSidebarItems(t: (key: string) => string): NavGroup[] {
+  return sidebarItems.map((group) => ({
+    ...group,
+    label: t(group.id === 1 ? "nav.features" : "nav.system"),
+    items: group.items.map((item) => ({
+      ...item,
+      title: t(`nav.${item.id}`),
+      ...(item.subItems ? { subItems: item.subItems.map((sub) => ({ ...sub, title: t(`nav.${sub.id}`) })) } : {}),
+    })),
+  }));
+}

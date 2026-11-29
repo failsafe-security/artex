@@ -18,6 +18,7 @@ import (
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/config"
+	"github.com/Autumn-27/artex/internal/toolguard"
 	"github.com/Autumn-27/artex/selfupdate"
 	"github.com/Autumn-27/artex/server"
 )
@@ -47,6 +48,9 @@ func printBanner(addr string) {
 // whether to relaunch us (see selfupdate.ExitRestart) — so the body has to live
 // in a function that can *return* rather than os.Exit past its own defers.
 func main() {
+	if code, handled := toolguard.BackgroundHelper(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	os.Exit(run())
 }
 
@@ -90,6 +94,19 @@ func run() int {
 		log.Printf("[config] config file: %s (not found — will only try environment variable ARTEX_PG_DSN)", cfgPath)
 	}
 
+	// Data staged by the "Restore backup" page must be put in place before any
+	// component opens the data directory or the databases.
+	skillDir := config.SkillDir()
+	if abs, err := filepath.Abs(skillDir); err == nil {
+		skillDir = abs
+	}
+	restoreResult, err := server.ApplyPendingRestore(*dataDir, skillDir)
+	if err != nil {
+		log.Printf("[backup] replacing files from the restore did not complete; aborting this start so it can be retried: %v", err)
+		return 1
+	}
+	server.SetBootRestoreResult(restoreResult)
+
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, shutdown := shutdownContext(sigCtx)
@@ -107,12 +124,10 @@ func run() int {
 	settle := time.AfterFunc(selfupdate.SettleDelay, selfupdate.Settle)
 	defer settle.Stop()
 
-	skillDir := config.SkillDir()
-	if abs, err := filepath.Abs(skillDir); err == nil {
-		skillDir = abs
-	}
 	log.Printf("[config] skill directory: %s", skillDir)
+	log.Printf("[config] tool resource limits: %s", toolguard.FromEnv().Summary())
 	srv := server.New(ctx, mgr, skillDir, *dataDir, config.BaseDir())
+	defer srv.Close()
 	httpSrv := &http.Server{
 		Addr:              *addr,
 		Handler:           srv.Handler(),

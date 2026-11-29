@@ -15,9 +15,13 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { api, sseUrl } from "@/lib/api";
-import type { UpdateCheck, UpdateProgress } from "@/lib/types";
+import { localizedError } from "@/i18n/errors";
+import { useLiveTranslation } from "@/i18n/use-live-translation";
+import { api, openSSE } from "@/lib/api";
+import type { UpdateCheck, UpdateProgress, UpdateSettings } from "@/lib/types";
 
 /** Maximum time to wait for the new version to come up. An upgrade involves three
  *  process starts (stage -> swap -> new version), each taking seconds; three minutes
@@ -39,71 +43,123 @@ function humanSize(n?: number): string {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function UpdateCard() {
+  const { t, liveT } = useLiveTranslation();
   const [info, setInfo] = React.useState<UpdateCheck | null>(null);
   const [checking, setChecking] = React.useState(true);
   const [progress, setProgress] = React.useState<UpdateProgress | null>(null);
-  // Separate from progress: once staging completes the process is gone and SSE drops, so we switch to polling /api/health.
+  // Separate from progress: once staging completes the process is gone and SSE drops, so we switch
+  // to polling /api/version.
   const [restarting, setRestarting] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+
+  const [network, setNetwork] = React.useState<UpdateSettings | null>(null);
+  const [savedNetwork, setSavedNetwork] = React.useState<UpdateSettings | null>(null);
+  const [savingNetwork, setSavingNetwork] = React.useState(false);
+  const [networkError, setNetworkError] = React.useState<{ key: string; cause: unknown } | null>(null);
+  const streamRef = React.useRef<ReturnType<typeof openSSE> | null>(null);
+  const networkDirty = network?.proxy !== savedNetwork?.proxy;
+
+  React.useEffect(() => {
+    let active = true;
+    api
+      .getUpdateSettings()
+      .then((settings) => {
+        if (!active) return;
+        setNetwork(settings);
+        setSavedNetwork(settings);
+      })
+      .catch((e) => {
+        if (active) setNetworkError({ key: "settings.updateNetworkLoadFailed", cause: e });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => () => streamRef.current?.close(), []);
 
   // quiet also decides whether to bypass the backend cache: the automatic check on page
   // load uses the cache (the top bar just checked), while a manual "Check for updates"
   // forces a fresh fetch — otherwise a just-released version would not show until the cache expires.
-  const check = React.useCallback((quiet = false) => {
-    setChecking(true);
-    api
-      .checkUpdate(!quiet)
-      .then((r) => {
-        setInfo(r);
-        if (!quiet) {
-          if (r.error) toast.error("Failed to check for updates: " + r.error);
-          else if (r.has_update) toast.success(`New version ${r.latest} available`);
-          else if (r.comparable) toast.success("You are on the latest version");
-        }
-      })
-      .catch((e) => {
-        if (!quiet) toast.error("Failed to check for updates: " + (e as Error).message);
-      })
-      .finally(() => setChecking(false));
-  }, []);
+  const check = React.useCallback(
+    (quiet = false) => {
+      setChecking(true);
+      api
+        .checkUpdate(!quiet)
+        .then((r) => {
+          setInfo(r);
+          if (!quiet) {
+            if (r.error) toast.error(liveT("settings.updateCheckFailedPrefix") + r.error);
+            else if (r.has_update) toast.success(liveT("settings.newVersion", { version: r.latest }));
+            else if (r.comparable) toast.success(liveT("settings.upToDate"));
+          }
+        })
+        .catch((e) => {
+          if (!quiet) toast.error(liveT("settings.updateCheckFailedPrefix") + localizedError(e, liveT));
+        })
+        .finally(() => setChecking(false));
+    },
+    [liveT],
+  );
 
   React.useEffect(() => {
     check(true);
   }, [check]);
 
-  // Poll /api/health until the version number changes.
+  const saveNetwork = async () => {
+    if (!network) return;
+    setSavingNetwork(true);
+    setNetworkError(null);
+    try {
+      const settings = await api.saveUpdateSettings({
+        proxy: network.proxy,
+      });
+      setNetwork(settings);
+      setSavedNetwork(settings);
+      toast.success(t("settings.updateNetworkSaved"));
+      check();
+    } catch (e) {
+      setNetworkError({ key: "settings.saveFailed", cause: e });
+    } finally {
+      setSavingNetwork(false);
+    }
+  };
+
+  // Poll /api/version with the admin JWT until the version number changes.
   //
   // The criterion must be "the version changed", not "the service is reachable": during the
   // swap the old version briefly starts once more (that run only swaps in artex.new and exits
   // immediately), so checking connectivity alone would falsely report success.
-  const waitForNewVersion = React.useCallback(async (fromVersion: string) => {
-    setRestarting(true);
-    const deadline = Date.now() + RESTART_TIMEOUT_MS;
-    while (Date.now() < deadline) {
-      await sleep(2000);
-      try {
-        const r = await fetch("/api/health", { cache: "no-store" });
-        if (r.ok) {
-          const j = (await r.json()) as { version?: string };
-          if (j.version && j.version !== fromVersion) {
-            toast.success(`Updated to ${j.version}, reloading the page`);
+  const waitForNewVersion = React.useCallback(
+    async (fromVersion: string) => {
+      setRestarting(true);
+      const deadline = Date.now() + RESTART_TIMEOUT_MS;
+      while (Date.now() < deadline) {
+        await sleep(2000);
+        try {
+          const { version } = await api.version();
+          if (version && version !== fromVersion) {
+            toast.success(liveT("settings.updatedVersion", { version: version }));
             await sleep(800);
             window.location.reload();
             return;
           }
+        } catch {
+          // Being unreachable during the restart window is expected; keep polling.
         }
-      } catch {
-        // Being unreachable during the restart window is expected; keep polling.
       }
-    }
-    setRestarting(false);
-    toast.error("Timed out waiting for the service to restart. Check the backend logs, and make sure artex was started via start.sh / start.bat.");
-  }, []);
+      setRestarting(false);
+      setBusy(false);
+      toast.error(liveT("settings.restartTimeout"));
+    },
+    [liveT],
+  );
 
   // Subscribe to update progress. SSE does not go through Next's /api rewrite (it buffers, so events never get through).
   const openStream = React.useCallback(
     (fromVersion: string) => {
-      const es = new EventSource(sseUrl("/api/update/stream"));
+      streamRef.current?.close();
+      const es = openSSE("/api/update/stream");
       es.onmessage = (ev) => {
         let p: UpdateProgress;
         try {
@@ -115,7 +171,7 @@ export function UpdateCard() {
         if (p.phase === "failed") {
           es.close();
           setBusy(false);
-          toast.error("Update failed: " + (p.error || p.message));
+          toast.error(liveT("settings.updateFailedPrefix") + (p.error || p.message));
           return;
         }
         if (p.phase === "staged") {
@@ -123,67 +179,63 @@ export function UpdateCard() {
           void waitForNewVersion(fromVersion);
         }
       };
+      streamRef.current = es;
       es.onerror = () => {
         // SSE necessarily drops when the process exits. If we are already waiting for a restart
-        // this is normal; let the /api/health polling decide.
-        es.close();
+        // this is normal; let the /api/version polling decide.
+        // EventSource reconnects automatically and restores the current progress saved by the server.
       };
       return es;
     },
-    [waitForNewVersion],
+    [waitForNewVersion, liveT],
   );
 
   const doUpdate = () => {
     if (!info) return;
     const from = info.current;
     const ok = window.confirm(
-      `Update to ${info.latest}?\n\n` +
-        "Updating restarts the program; running tasks will be interrupted.\n" +
-        (info.mode === "docker"
-          ? "\nNote: in-container updates only replace the program itself and do not update tooling such as playwright / nmap in the image; " +
-            "if the new version depends on new tools, use docker compose pull instead."
-          : ""),
+      t("settings.confirmUpdateVersion", { version: info.latest }) +
+        t("settings.updateInterruptWarning") +
+        (info.mode === "docker" ? t("settings.dockerUpdateWarningStart") + t("settings.dockerUpdateWarningEnd") : ""),
     );
     if (!ok) return;
 
     setBusy(true);
-    setProgress({ phase: "downloading", percent: 0, message: "Preparing…" });
-    const es = openStream(from);
-    api.applyUpdate().catch((e) => {
-      es.close();
-      setBusy(false);
-      setProgress(null);
-      toast.error("Failed to start update: " + (e as Error).message);
-    });
+    setProgress({ phase: "downloading", percent: 0, message: t("settings.preparing") });
+    api
+      .applyUpdate()
+      .then(() => {
+        openStream(from);
+      })
+      .catch((e) => {
+        setBusy(false);
+        setProgress(null);
+        toast.error(t("settings.updateStartFailedPrefix") + localizedError(e, t));
+      });
   };
 
   const doRollback = () => {
     if (!info) return;
-    if (
-      !window.confirm(
-        "Roll back to the previous version?\n\nThe program will restart; running tasks will be interrupted.\nNote: the database schema is not reverted, so the old version may not understand data written by the new version.",
-      )
-    )
-      return;
+    if (!window.confirm(t("settings.confirmRollback"))) return;
     const from = info.current;
     setBusy(true);
     api
       .rollbackUpdate()
       .then(() => {
-        toast.success("Switched to the previous version, restarting…");
+        toast.success(t("settings.rollingBack"));
         void waitForNewVersion(from);
       })
       .catch((e) => {
         setBusy(false);
-        toast.error("Rollback failed: " + (e as Error).message);
+        toast.error(t("settings.rollbackFailedPrefix") + localizedError(e, t));
       });
   };
 
   const phase = progress?.phase;
   const showProgress = busy || restarting;
   // Only the download phase has a real percentage (computed from Content-Length). Verification,
-// extraction, and waiting for a restart have unknown durations, so fill the bar and pulse it to
-// indicate "busy, but no reliable estimate".
+  // extraction, and waiting for a restart have unknown durations, so fill the bar and pulse it to
+  // indicate "busy, but no reliable estimate".
   const downloading = !restarting && phase === "downloading";
   const pct = downloading ? Math.max(progress?.percent ?? 0, 0) : 100;
 
@@ -194,13 +246,50 @@ export function UpdateCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <DownloadIcon className="size-4" />
-          Version & updates
+          {t("settings.versionUpdates")}
         </CardTitle>
-        <CardDescription>Check for and install new versions from GitHub. Updating restarts the program; running tasks will be interrupted.</CardDescription>
+        <CardDescription>{t("settings.versionUpdatesHelp")}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="flex flex-col gap-4">
+        <FieldGroup>
+          <Field data-invalid={!!networkError} data-disabled={busy || restarting || savingNetwork || !network}>
+            <FieldLabel htmlFor="update-proxy" className="text-sm font-normal text-muted-foreground">
+              {t("settings.updateProxy")}
+            </FieldLabel>
+            <div className="flex items-center gap-2">
+              <Input
+                id="update-proxy"
+                autoComplete="off"
+                placeholder={t("settings.proxyPlaceholder")}
+                value={network?.proxy ?? ""}
+                disabled={busy || restarting || savingNetwork || !network}
+                aria-invalid={!!networkError}
+                onChange={(e) =>
+                  network &&
+                  setNetwork({
+                    proxy: e.target.value,
+                  })
+                }
+              />
+              <Button
+                type="button"
+                onClick={() => void saveNetwork()}
+                disabled={!network || savingNetwork || checking || busy || restarting}
+              >
+                {savingNetwork ? t("settings.saving") : t("settings.save")}
+              </Button>
+            </div>
+            <FieldDescription className="text-xs">{t("settings.updateProxyHelp")}</FieldDescription>
+            {networkDirty && <p className="text-xs text-muted-foreground">{t("settings.unsavedUpdateNetwork")}</p>}
+            {networkError && (
+              <p role="alert" className="text-xs text-destructive">
+                {t(networkError.key, { message: localizedError(networkError.cause, t) })}
+              </p>
+            )}
+          </Field>
+        </FieldGroup>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Current version</span>
+          <span className="text-muted-foreground">{t("settings.currentVersion")}</span>
           <Badge variant="secondary" className="font-mono">
             {info?.current ?? "…"}
           </Badge>
@@ -209,12 +298,12 @@ export function UpdateCard() {
               <Badge variant="outline" className="font-mono">
                 {info.os}/{info.arch}
               </Badge>
-              <Badge variant="outline">{info.mode === "docker" ? "Docker" : "Standalone"}</Badge>
+              <Badge variant="outline">{info.mode === "docker" ? "Docker" : t("settings.standalone")}</Badge>
             </>
           )}
           {info?.latest && (
             <>
-              <span className="text-muted-foreground">Latest version</span>
+              <span className="text-muted-foreground">{t("settings.latestVersion")}</span>
               <Badge variant={info.has_update ? "default" : "secondary"} className="font-mono">
                 {info.latest}
               </Badge>
@@ -227,7 +316,8 @@ export function UpdateCard() {
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:underline"
             >
-              Release notes <ExternalLinkIcon className="size-3" />
+              {t("settings.changelog")}
+              <ExternalLinkIcon className="size-3" />
             </a>
           )}
         </div>
@@ -242,40 +332,58 @@ export function UpdateCard() {
         {info?.error && (
           <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
             <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            Cannot reach GitHub: {info.error}
-            {" "}Configure a global proxy above and try again.
+            {t("settings.githubUnavailablePrefix")}
+            {info.error}
+            {"　"}
+            {t("settings.retryUpdateNetwork")}
           </p>
         )}
 
-        {info && !info.comparable && info.reason && <p className="text-xs text-muted-foreground">{info.reason}</p>}
+        {info && !info.comparable && info.reason && (
+          <p className="text-xs text-muted-foreground">{t("settings.nonReleaseVersion", { version: info.current })}</p>
+        )}
 
         {info?.has_update && info.asset_available === false && (
           <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
             <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            {info.latest} has no release package for {info.os}/{info.arch} (missing {info.asset}); automatic update is unavailable.
+            {info.latest}
+            {t("settings.missingPackageStart")}
+            {info.os}/{info.arch}
+            {t("settings.missingPackageMiddle")}
+            {info.asset}
+            {t("settings.missingPackageEnd")}
           </p>
         )}
 
         {info?.has_update && info.asset_available !== false && (
           <p className="text-xs text-muted-foreground">
-            Will download <span className="font-mono">{info.asset}</span>
-            {info.size ? ` (${humanSize(info.size)})` : ""}; it is replaced only after SHA256 verification and a smoke test, and the current version is kept on failure.
+            {t("settings.downloadStart")}
+            <span className="font-mono">{info.asset}</span>
+            {info.size ? ` (${humanSize(info.size)})` : ""}
+            {t("settings.downloadEnd")}
           </p>
         )}
 
         {info && !info.has_update && info.comparable && !info.error && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <CheckCircle2Icon className="size-3.5 text-emerald-600" />
-            You are on the latest version.
+            {t("settings.upToDateDetail")}
           </p>
         )}
 
         {info?.mode === "docker" && info.has_update && (
           <p className="text-xs text-muted-foreground">
-            Under Docker, an update only replaces the program itself, not tooling such as playwright / nmap in the image, and
+            {t("settings.dockerUpdateHelpStart")}
             <span className="font-mono"> docker compose up -d </span>
-            reverts to the version bundled in the image after rebuilding the container. To upgrade the image as well, run
+            {t("settings.dockerUpdateHelpMiddle")}
             <span className="font-mono"> docker compose pull artex &amp;&amp; docker compose up -d artex</span>.
+          </p>
+        )}
+
+        {progress?.phase === "failed" && (
+          <p role="alert" className="text-xs text-destructive">
+            {t("settings.updateFailedPrefix")}
+            {progress.error || progress.message}
           </p>
         )}
 
@@ -283,36 +391,60 @@ export function UpdateCard() {
           <div className="space-y-1.5">
             <Progress value={pct} className={downloading ? undefined : "animate-pulse"} />
             <p className="text-xs text-muted-foreground">
-              {restarting ? "Restarting and applying the new version, please wait (the page refreshes automatically)…" : progress?.message}
+              {restarting
+                ? t("settings.restarting")
+                : progress
+                  ? t(
+                      `settings.progress.${progress.phase === "staged" && progress.percent < 0 ? "rollback_unprotected" : progress.phase}`,
+                      { defaultValue: progress.message },
+                    )
+                  : t("settings.preparing")}
             </p>
           </div>
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => check(false)} disabled={checking || busy || restarting}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => check(false)}
+            disabled={checking || busy || restarting || networkDirty || savingNetwork || !network}
+          >
             <RefreshCwIcon className={checking ? "size-4 animate-spin" : "size-4"} />
-            Check for updates
+            {t("settings.checkUpdates")}
           </Button>
           <Button
             size="sm"
             onClick={doUpdate}
-            disabled={busy || restarting || !info?.has_update || info?.asset_available === false}
+            disabled={
+              checking ||
+              networkDirty ||
+              savingNetwork ||
+              !network ||
+              busy ||
+              restarting ||
+              !!info?.error ||
+              !info?.has_update ||
+              info?.asset_available === false
+            }
           >
             <DownloadIcon className="size-4" />
-            {info?.has_update ? `Update to ${info.latest}` : "Update now"}
+            {info?.has_update ? t("settings.updateTo", { version: info.latest }) : t("settings.updateNow")}
           </Button>
           {info?.has_backup && (
             <Button variant="ghost" size="sm" onClick={doRollback} disabled={busy || restarting}>
               <RotateCcwIcon className="size-4" />
-              Roll back to previous version
+              {t("settings.rollback")}
             </Button>
           )}
         </div>
 
         <p className="text-xs text-muted-foreground">
-          One-click updates rely on the supervisor script to restart the program. Start ARTEX via
-          <span className="font-mono">start.sh</span> (on Windows, <span className="font-mono"> start.bat</span>);
-          if you run the artex binary directly, the program will not be restarted automatically after it exits.
+          {t("settings.restartScriptHelpStart")}
+          <span className="font-mono">start.sh</span>
+          {t("settings.restartScriptHelpMiddle")}
+          <span className="font-mono"> start.bat</span>
+          {t("settings.restartScriptHelpEnd")}
         </p>
       </CardContent>
     </Card>

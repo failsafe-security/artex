@@ -1,4 +1,5 @@
 "use client";
+import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 
 // Shared pieces for LLM retry settings: the "attempts + interval" of each of the five retry layers.
 //
@@ -50,71 +51,66 @@ type LayerMeta = {
   offHint: string;
 };
 
-export const RETRY_LAYERS = {
-  connect: {
-    title: "Connect retry",
-    where: "SDK · before a 200 is received",
-    trigger:
-      "Cannot connect or no 200 yet: network-layer errors such as connection reset / read-write timeout / DNS failure, plus HTTP 408, 429, 500, 502, 503, 504.",
-    skips: "All other status codes (400 / 401 / 403 / 404 / 413 / 422, etc.) are deterministic rejections; resending fails the same way, so they are thrown immediately.",
-    desc: "Resends the same request as-is. Once the stream starts (a 200 has been received), a mid-stream disconnect is no longer handled by this layer.",
-    attemptsLabel: "Retry attempts",
-    defAttempts: 3,
-    defInterval: "0.5s→1s→2s exponential (capped at 8s)",
-    offHint: "-1 = never retry; throw immediately on failure",
-  },
-  empty: {
-    title: "Empty response retry",
-    where: "SDK · openai format only",
-    trigger:
-      "HTTP 200 with a normal stop finish_reason, but the entire response contains no content block — gateway empty frames, dropped thinking fields, and sampling hiccups all look like this.",
-    skips: "Empty responses caused by max_tokens truncation do not count (fix those by raising the output limit; resending just hits the same wall again).",
-    desc: "Resends the entire prompt, so it is relatively expensive with long contexts; keep the count modest.",
-    attemptsLabel: "Retry attempts",
-    defAttempts: 2,
-    defInterval: "0.5s→1s→2s exponential (capped at 8s)",
-    offHint: "-1 = hand the empty response back as-is",
-  },
-  stream: {
-    title: "Same-provider safe window retry",
-    where: "This project · before any output is delivered",
-    trigger:
-      "Problems after the stream is established (a 200 is received): mid-stream disconnect, provider overloaded, in-stream 429 / 5xx error events — and not a single token has been delivered to the caller yet.",
-    skips:
-      "Quota exhausted (402 / insufficient_quota, handled by polling to switch profiles), context too long (413 / context length, handled by compaction), and deterministic 400 / 401 / 403 / 404 / 422 rejections are all not retried.",
-    desc: "Replays the same request on the same profile. Since no output has been delivered, replaying will not duplicate model output or tool execution.",
-    attemptsLabel: "Retry attempts",
-    defAttempts: 2,
-    defInterval: "0.5s→1s exponential (capped at 4s)",
-    offHint: "-1 = hand the broken stream directly to the outer intent rerun",
-  },
-  breaker: {
-    title: "Polling breaker",
-    where: "This project · process-wide, one global copy",
-    trigger:
-      "Trips when transient failures (429, 5xx, network errors) accumulate consecutively to the threshold; deterministic failures such as insufficient balance (402), invalid key (401 / 403), and missing model (404) ignore the threshold and trip on the first occurrence.",
-    skips: "One success resets the count, so a profile that hiccups occasionally does not slowly accumulate its way to a trip.",
-    desc: "After tripping, the profile enters cooldown and polling skips it during that period. State is persisted and survives restarts.",
-    attemptsLabel: "Consecutive failures before tripping",
-    defAttempts: 3,
-    defInterval: "1min→5min→30min gradient",
-    offHint: "-1 = transient failures never trip (deterministic failures still trip)",
-  },
-  intent: {
-    title: "Intent rerun",
-    where: "This project · process-wide, one global copy",
-    trigger:
-      "None of the earlier layers caught it: the worker ends with model_error — either inner retries are all exhausted, or the stream broke after output had already been delivered (replaying is unsafe then, so the whole thing must start over).",
-    skips: "Quota exhaustion is already handled by polling to switch profiles and is not rerun here; when a task is paused / terminated / entering wrap-up, it yields immediately without consuming backoff time.",
-    desc: "Runs the entire intent from scratch. It is the outermost layer, so one rerun multiplies the attempt counts of the inner layers again.",
-    attemptsLabel: "Rerun attempts",
-    defAttempts: 2,
-    defInterval: "Fixed 3s",
-    offHint: "-1 = do not rerun; mark the intent directly as blocked",
-  },
-} satisfies Record<string, LayerMeta>;
+export const RETRY_LAYERS = (ui: UITranslate) =>
+  ({
+    connect: {
+      title: ui("screen.f10e6e26e3b4db"),
+      where: ui("screen.96f41f47244804"),
+      trigger: ui("screen.34bcbeff509b9d"),
+      skips: ui("screen.b156e722d3f90b"),
+      desc: ui("screen.5ff0611e6216e8"),
+      attemptsLabel: ui("screen.9f28a8874c7855"),
+      defAttempts: 3,
+      defInterval: ui("screen.17b54d221fb211"),
+      offHint: ui("screen.3bffc3cc4bb7ad"),
+    },
+    empty: {
+      title: ui("screen.b9b3e2527d706b"),
+      where: ui("screen.698031464bb2de"),
+      trigger: ui("screen.98af99aa70bbb3"),
+      skips: ui("screen.b775a3506d00e0"),
+      desc: ui("screen.5c4e394f1b3286"),
+      attemptsLabel: ui("screen.9f28a8874c7855"),
+      defAttempts: 2,
+      defInterval: ui("screen.17b54d221fb211"),
+      offHint: ui("screen.940ad28cee9933"),
+    },
+    stream: {
+      title: ui("screen.c45140d655f136"),
+      where: ui("screen.8a2198ed8f7327"),
+      trigger: ui("screen.71f6a47c0d23d3"),
+      skips: ui("screen.4744b18e90048d"),
+      desc: ui("screen.2006e8af042274"),
+      attemptsLabel: ui("screen.9f28a8874c7855"),
+      defAttempts: 2,
+      defInterval: ui("screen.fd7a86f5e612aa"),
+      offHint: ui("screen.8dab06c9fd6148"),
+    },
+    breaker: {
+      title: ui("screen.f5dd5e99ea6525"),
+      where: ui("screen.28c87fa227102e"),
+      trigger: ui("screen.cf6f67d2e78e44"),
+      skips: ui("screen.c87a57293a93da"),
+      desc: ui("screen.9a02de63a3f797"),
+      attemptsLabel: ui("screen.7b44ab286a1f2b"),
+      defAttempts: 3,
+      defInterval: ui("screen.804fbeef471c8a"),
+      offHint: ui("screen.d9f1563e424da7"),
+    },
+    intent: {
+      title: ui("screen.8b2e74ec654500"),
+      where: ui("screen.28c87fa227102e"),
+      trigger: ui("screen.949e15cbc8e7df"),
+      skips: ui("screen.c414a339416e82"),
+      desc: ui("screen.8d36bac3ae4454"),
+      attemptsLabel: ui("screen.ae029c6105f38e"),
+      defAttempts: 2,
+      defInterval: ui("screen.028dd484bd73c5"),
+      offHint: ui("screen.3b04f47779cc8c"),
+    },
+  }) satisfies Record<string, LayerMeta>;
 
-type LayerKey = keyof typeof RETRY_LAYERS;
+type LayerKey = keyof ReturnType<typeof RETRY_LAYERS>;
 
 /** Human-readable milliseconds, used only for echo beside the input so nobody has to count zeros. */
 function humanMs(ms: number) {
@@ -177,7 +173,9 @@ export function RetryRuleFields({
   /** true = compact version in the profile drawer: omit the expanded explanation and keep only the "what errors reach this layer" line */
   compact?: boolean;
 }) {
-  const meta = RETRY_LAYERS[layer];
+  const { ui } = useUITranslation();
+
+  const meta = RETRY_LAYERS(ui)[layer];
   const human = humanMs(value.interval_ms);
   return (
     <div className={compact ? "grid gap-2" : "grid gap-3 rounded-lg border p-3"}>
@@ -188,11 +186,15 @@ export function RetryRuleFields({
         </div>
         {/* Which errors reach this layer, down to status codes — if a knob seems to have no effect, the error probably does not land here at all. */}
         <p className="text-muted-foreground text-xs">
-          <span className="font-medium text-foreground">Triggers</span>: {meta.trigger}
+          <span className="font-medium text-foreground">{ui("screen.250bf9d56316ae")}</span>
+          {ui("punctuation.f114611cd6")}
+          {meta.trigger}
         </p>
         {!compact && meta.skips && (
           <p className="text-muted-foreground text-xs">
-            <span className="font-medium text-foreground">Does not use this layer</span>: {meta.skips}
+            <span className="font-medium text-foreground">{ui("screen.424093defe547b")}</span>
+            {ui("punctuation.f114611cd6")}
+            {meta.skips}
           </p>
         )}
         {!compact && <p className="text-muted-foreground text-xs">{meta.desc}</p>}
@@ -206,25 +208,32 @@ export function RetryRuleFields({
             id={`${idPrefix}-${layer}-n`}
             min={-1}
             value={value.attempts}
-            placeholder={`Default ${meta.defAttempts}`}
+            placeholder={ui("screen.e9ba66dfa284be", { v0: meta.defAttempts })}
             onChange={(n) => onChange({ ...value, attempts: n })}
           />
         </div>
         <div className="flex items-center gap-2">
           <Label htmlFor={`${idPrefix}-${layer}-ms`} className="text-muted-foreground text-xs">
-            Interval ms
+            {ui("screen.d09afdca01c185")}
           </Label>
           <NumField
             id={`${idPrefix}-${layer}-ms`}
             min={0}
             value={value.interval_ms}
-            placeholder="Default backoff"
+            placeholder={ui("screen.868e4eaa774794")}
             onChange={(n) => onChange({ ...value, interval_ms: n })}
           />
-          <span className="text-muted-foreground text-xs">{human ? `Fixed ${human}` : meta.defInterval}</span>
+          <span className="text-muted-foreground text-xs">
+            {human ? ui("screen.fd847c3eb0f351", { v0: human }) : meta.defInterval}
+          </span>
         </div>
       </div>
-      {!compact && <p className="text-muted-foreground text-xs">Empty = use default; {meta.offHint}.</p>}
+      {!compact && (
+        <p className="text-muted-foreground text-xs">
+          {ui("screen.9a44a0eae5441a")}
+          {meta.offHint}.
+        </p>
+      )}
     </div>
   );
 }
@@ -237,14 +246,13 @@ export function ProfileRetryFields({
   value: LLMRetryOverride;
   onChange: (o: LLMRetryOverride) => void;
 }) {
+  const { ui } = useUITranslation();
+
   return (
     <div className="grid gap-3 rounded-lg border p-3">
       <div className="grid gap-0.5">
-        <Label className="text-sm">Retry override</Label>
-        <p className="text-muted-foreground text-xs">
-          Applies only to this profile, overriding the global defaults under "Retry and backoff". Empty in any field = follow global; attempts -1 = disable this retry layer;
-          a set interval replaces exponential backoff with a fixed interval. The breaker and intent rerun are process-wide and can only be adjusted on the global page.
-        </p>
+        <Label className="text-sm">{ui("screen.d21ea16ca37479")}</Label>
+        <p className="text-muted-foreground text-xs">{ui("screen.57747cb1872bcc")}</p>
       </div>
       {(["connect", "empty", "stream"] as const).map((k) => (
         <div key={k} className="border-t pt-3 first:border-t-0 first:pt-0">
@@ -263,6 +271,8 @@ export function ProfileRetryFields({
 
 /** "Retry and backoff" tab: global defaults for the five layers. */
 export function RetryPolicyPanel() {
+  const { ui, liveUI } = useUITranslation();
+
   const [policy, setPolicy] = React.useState<LLMRetryPolicy>(ZERO_POLICY);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
@@ -273,11 +283,11 @@ export function RetryPolicyPanel() {
       const p = await api.llmRetryPolicy();
       setPolicy({ ...ZERO_POLICY, ...p });
     } catch (e) {
-      toast.error(`Failed to load retry policy: ${(e as Error).message}`);
+      toast.error(liveUI("screen.da1cf835d4509f", { v0: (e as Error).message }));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [liveUI]);
 
   React.useEffect(() => {
     void load();
@@ -290,9 +300,9 @@ export function RetryPolicyPanel() {
       // The backend clamps out-of-range values and returns them; refresh directly with the returned values, so what you see is what is stored.
       const saved = await api.saveLLMRetryPolicy(policy);
       setPolicy({ ...ZERO_POLICY, ...saved });
-      toast.success("Saved and effective immediately (in-flight calls still use the old parameters)");
+      toast.success(ui("screen.2911d45d27017a"));
     } catch (e) {
-      toast.error(`Save failed: ${(e as Error).message}`);
+      toast.error(ui("screen.20e1b0f2590bc7", { v0: (e as Error).message }));
     } finally {
       setSaving(false);
     }
@@ -303,7 +313,7 @@ export function RetryPolicyPanel() {
   if (loading) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-dashed p-10 text-muted-foreground text-sm">
-        <Loader2Icon className="size-4 animate-spin" /> Loading retry policy…
+        <Loader2Icon className="size-4 animate-spin" /> {ui("screen.1571880c887d86")}
       </div>
     );
   }
@@ -311,16 +321,15 @@ export function RetryPolicyPanel() {
   return (
     <div className="grid gap-4">
       <div className="rounded-lg border bg-muted/30 p-3 text-muted-foreground text-xs leading-relaxed">
-        A failed model call passes through five retry layers in order, from innermost to outermost:
-        <span className="text-foreground"> connect → empty response → same-provider safe window → polling breaker → intent rerun</span>
-        . An outer layer only runs after the inner one is exhausted, so the counts
-        <span className="text-foreground">multiply</span>
-        — max out every layer and one hiccup can burn through dozens of requests.
-        Leaving everything empty yields the current defaults, identical to the behavior without this page. The first three layers can be overridden per model profile.
+        {ui("screen.c76253318904fb")}
+        <span className="text-foreground"> {ui("screen.bb077bd715b98d")}</span>
+        {ui("screen.ca351d8692c5f1")}
+        <span className="text-foreground">{ui("screen.4d6e8527d60665")}</span>
+        {ui("screen.15d1a795428466")}
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {(Object.keys(RETRY_LAYERS) as LayerKey[]).map((k) => (
+        {(Object.keys(RETRY_LAYERS(ui)) as LayerKey[]).map((k) => (
           <RetryRuleFields key={k} layer={k} idPrefix="gl" value={policy[k]} onChange={set(k)} />
         ))}
       </div>
@@ -328,10 +337,10 @@ export function RetryPolicyPanel() {
       <div className="flex gap-2">
         <Button onClick={save} disabled={saving}>
           {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />}
-          Save
+          {ui("screen.a3030bf8f16dc6")}
         </Button>
         <Button variant="outline" onClick={() => setPolicy(ZERO_POLICY)} disabled={saving}>
-          Restore all defaults
+          {ui("screen.3b6c48ce496bdf")}
         </Button>
       </div>
     </div>

@@ -4,17 +4,21 @@ import { useEffect, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
+import { useTranslation } from "react-i18next";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { localizedError } from "@/i18n/errors";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
 
 export default function SetupPage() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
   // When the initialization status can't be determined, don't assume "not initialized" — that would show
@@ -29,7 +33,7 @@ export default function SetupPage() {
         if (initialized) router.replace("/login");
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : "Unable to connect to the backend service");
+        setError(err);
         setUnavailable(true);
       })
       .finally(() => setChecking(false));
@@ -38,11 +42,11 @@ export default function SetupPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (password !== confirm) {
-      setError("Passwords do not match");
+      setError("auth.passwordMismatch");
       return;
     }
     if (password.length < 8) {
-      setError("Password must be at least 8 characters");
+      setError("auth.passwordMin");
       return;
     }
     setLoading(true);
@@ -52,7 +56,7 @@ export default function SetupPage() {
       auth.setToken(token);
       router.replace("/function/tasks");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Initialization failed");
+      setError(err);
     } finally {
       setLoading(false);
     }
@@ -77,48 +81,48 @@ export default function SetupPage() {
       <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
         <div className="w-full max-w-md space-y-10 py-24 lg:py-32">
           <div className="space-y-4 text-center">
-            <h2 className="text-2xl font-medium tracking-tight">{unavailable ? "Unable to confirm setup status" : "Set up password"}</h2>
+            <h2 className="text-2xl font-medium tracking-tight">
+              {unavailable ? t("auth.statusUnknown") : t("auth.initPassword")}
+            </h2>
             <p className="mx-auto max-w-xl text-muted-foreground">
-              {unavailable
-                ? "The backend or database is temporarily unavailable. To avoid overwriting an existing password on this instance, setup is temporarily disabled — please restore the service and try again."
-                : "Welcome to ARTEX. Set a login password for your account (at least 8 characters)"}
+              {unavailable ? t("auth.setupUnavailable") : t("auth.setupWelcome")}
             </p>
           </div>
           {unavailable ? (
             <div className="flex flex-col gap-4">
-              {error && <p className="text-center text-sm text-destructive">{error}</p>}
+              {Boolean(error) && <p className="text-center text-sm text-destructive">{localizedError(error, t)}</p>}
               <Button type="button" className="w-full" onClick={() => window.location.reload()}>
-                Retry
+                {t("common.retry")}
               </Button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="password">New password</Label>
+                <Label htmlFor="password">{t("account.newPassword")}</Label>
                 <Input
                   id="password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 8 characters"
+                  placeholder={t("auth.minPlaceholder")}
                   autoFocus
                   autoComplete="new-password"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="confirm">Confirm password</Label>
+                <Label htmlFor="confirm">{t("auth.confirmPassword")}</Label>
                 <Input
                   id="confirm"
                   type="password"
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
-                  placeholder="Re-enter password"
+                  placeholder={t("auth.reenterPassword")}
                   autoComplete="new-password"
                 />
               </div>
-              {error && <p className="text-sm text-destructive">{error}</p>}
+              {Boolean(error) && <p className="text-sm text-destructive">{localizedError(error, t)}</p>}
               <Button type="submit" className="w-full" disabled={loading || !password || !confirm}>
-                {loading ? "Saving..." : "Set password and sign in"}
+                {loading ? t("auth.saving") : t("auth.setupAndLogin")}
               </Button>
             </form>
           )}

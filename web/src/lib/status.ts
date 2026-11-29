@@ -63,6 +63,14 @@ const severity: Record<string, StatusMeta> = {
   low: { label: "Low", tone: "slate" },
 };
 
+export const SEVERITY_FILTER_OPTIONS = [
+  ["all", "All"],
+  ["critical", severity.critical.label],
+  ["high", severity.high.label],
+  ["medium", severity.medium.label],
+  ["low", severity.low.label],
+] as const;
+
 const finding: Record<string, StatusMeta> = {
   pending: { label: "Pending", tone: "amber" },
   in_progress: { label: "In progress", tone: "blue" },
@@ -109,7 +117,15 @@ const delivery: Record<string, StatusMeta> = {
   skipped: { label: "Skipped", tone: "neutral" },
 };
 
+// Intelligence category colors are shared by task, asset and detail views.
+const intelligence: Record<string, StatusMeta> = {
+  credential: { label: "Credential", tone: "violet" },
+  lead: { label: "Lead", tone: "blue" },
+  sensitive_data: { label: "Sensitive data", tone: "amber" },
+};
+
 const maps = {
+  intelligence,
   intent,
   task,
   severity,
@@ -123,6 +139,8 @@ const maps = {
 
 export type StatusDomain = keyof typeof maps;
 
-export function statusMeta(domain: StatusDomain, key: string): StatusMeta {
-  return maps[domain][key] ?? { label: key, tone: "neutral" };
+export function statusMeta(domain: StatusDomain, key: string, translate?: (key: string) => string): StatusMeta {
+  const meta = maps[domain][key];
+  if (!meta) return { label: key, tone: "neutral" };
+  return { ...meta, label: translate ? translate(`status.${domain}.${key}`) : meta.label };
 }
