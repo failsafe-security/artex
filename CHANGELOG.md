@@ -78,10 +78,14 @@ Ported from source after review; see `UPSTREAM.md` and `audit/artex-v0.3.32-audi
 - **Cross-origin requests never carry credentials.** Upstream v0.3.32 reflected any loopback origin with `Access-Control-Allow-Credentials`, which would let a page on another local port use the operator's session against the admin API. The v0.3.15 policy is kept.
 - **The Markdown ZIP export copies only screenshots.** An image link in a finding report could name any file under the data directory; the export now takes image files inside a `findings/screenshots` directory only, resolves symbolic links first and refuses glob characters.
 - **A model cannot lift an operator's pause.** `resume_task`, cross-task `set_task_goals` / `add_task_intent` and MCP access tokens can resume a task only when an orchestration agent paused it. A pause by the operator, by the schedule window or by a proxy failure stays until the operator acts.
-- **Browser screenshots and the built-in browser MCP stay off until enabled.** Upstream turns screenshots on by default, seeds the browser MCP enabled and re-enables it at every start. Here the MCP is seeded disabled, a disabled row is never switched back on, and turning screenshots on in settings is the opt-in.
+- **Browser screenshots and the built-in browser MCP stay off until enabled.** Upstream turns screenshots on by default, seeds the browser MCP enabled and re-enables it at every start. Here the MCP is seeded disabled with the earlier arguments (no `--ignore-https-errors` until screenshots are enabled), a disabled row is never switched back on, and turning screenshots on in settings is the opt-in.
 - **No automatic `npx -y`.** A stdio MCP configured as `npx @playwright/mcp` still uses the local `playwright-mcp` binary when there is one; otherwise the configured command is left as written and no auto-confirm flag is injected.
 - **DeepSeek search and fetch go through command interception.** `deepseek_search` and `deepseek_fetch` are in the default interception set, and a saved setting that covers `web_search` or `WebFetch` covers them.
-- **Not imported:** upstream's `Dockerfile`, compose files, installer and update scripts, release and demo workflows. Online update stays disabled and pointed at this repository.
+- **Not imported:** upstream's `Dockerfile`, compose files, installer and update scripts, release and demo workflows, and the Vercel deployment config. Online update stays disabled and pointed at this repository.
+
+### Fixed (on top of upstream v0.3.32)
+
+- **A stdio MCP server that prints its reason and exits is reported with that reason.** The client could see the server's output stream close before the error text had been collected and report a bare "connection closed"; it now waits briefly for the process to exit first. This also removes an intermittent failure of `TestStdioMCPClientUsesWorkingDirectoryAndCapturesStderr`.
 
 ### Deployment and release maintenance (application version stays at 0.3.15)
 

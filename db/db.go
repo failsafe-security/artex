@@ -267,12 +267,16 @@ ON CONFLICT (agent_id, var_name) DO UPDATE
 	// Insert only if absent so we never clobber user edits (args/env/enabled/
 	// visibility) on restart. The packaged image installs the pinned
 	// playwright-mcp binary, so use it directly instead of npx (no registry
-	// lookup, no accidental latest-version download).
+	// lookup, no accidental latest-version download). The seed carries only the
+	// flags the root-based image needs; server.Manager adds the bundled-Chromium
+	// selection when it reconciles the row, and --ignore-https-errors and
+	// --isolated only once an operator turns report screenshots on. Upstream
+	// v0.3.32 seeds all of them.
 	if _, err := d.Exec(`
 INSERT INTO mcp_servers(name, transport, command, args, env, enabled)
 VALUES ('browser', 'stdio', 'playwright-mcp', $1, '{}', false)
 ON CONFLICT (name) DO NOTHING`,
-		`["--browser","chromium","--headless","--no-sandbox","--ignore-https-errors","--isolated"]`); err != nil {
+		`["--headless","--no-sandbox"]`); err != nil {
 		return fmt.Errorf("seed browser mcp: %w", err)
 	}
 	// Migrate the upstream default row from npx to the pinned binary. Only the

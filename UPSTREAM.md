@@ -122,7 +122,7 @@ and the stale checksum lines upstream left behind.
       as item 10. Upstream's bilingual console was reduced to its English
       message catalog and the language switch was removed.
     - Upstream's `Dockerfile`, `docker-compose.yml`, `.env.example`, release and
-      demo workflows and logo image were not imported (item 3). The container
+      demo workflows, `web/vercel.json` and logo image were not imported (item 3). The container
       memory and process limits and the new environment variables were ported
       into `docker-compose.safe.yml` and `.env.safe.example`.
     - Cross-origin requests never carry credentials (upstream allows it for
@@ -131,9 +131,9 @@ and the stale checksum lines upstream left behind.
       directories.
     - Model-driven callers cannot lift a pause made by the operator, the
       schedule or a proxy failure.
-    - Browser screenshots default to off, the browser MCP is seeded disabled and
-      is never re-enabled automatically, and no `-y` is injected into an `npx`
-      MCP command.
+    - Browser screenshots default to off, the browser MCP is seeded disabled with
+      the arguments from item 7 and is never re-enabled automatically, and no
+      `-y` is injected into an `npx` MCP command.
     - `deepseek_search` and `deepseek_fetch` are subject to command interception.
 
     The reasons are in [`audit/artex-v0.3.32-audit.md`](audit/artex-v0.3.32-audit.md)
@@ -162,6 +162,14 @@ still have to be run before a release.
 | `python3 ci/e2e_binary.py` against that binary | pass |
 | Implant indicators in the binary (`verifyCaptcha`, `tomicdd`, `congdonglinux`) | absent |
 | Live probes of the binary | `/api/health` answers `{"ok":true}` only; `/api/version` needs a login; a preflight from another loopback origin gets a wildcard origin and no credentials header; a login carrying a `captcha` field with a wrong password gets 401; `/mcp` answers 404 while disabled |
+
+A follow-up change restored the earlier browser MCP seed arguments, removed
+`web/vercel.json` and fixed a race in the stdio MCP client. It was checked with
+`go vet ./db ./server`, the browser and MCP tests of both packages (15
+passed), 60 consecutive runs of
+`TestStdioMCPClientUsesWorkingDirectoryAndCapturesStderr` (it failed
+intermittently before), and the seeded `browser` row of a fresh database; the
+full suite was not repeated for it.
 
 Six tests fail in upstream `v0.3.32` itself when each runs against a fresh
 database, because they expect an old archive format version, an old decision

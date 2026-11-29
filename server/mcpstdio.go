@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/mcp"
@@ -98,6 +99,8 @@ type stdioMCPClient struct {
 	stdin     io.Closer
 	stderr    *tailBuffer
 	closeOnce sync.Once
+	waitOnce  sync.Once
+	waitDone  chan struct{} // closed once the child is reaped and its stderr fully copied
 }
 
 func newStdioMCPClient(ctx context.Context, server, workDir, command string, env map[string]string, args ...string) (*stdioMCPClient, error) {
@@ -125,13 +128,14 @@ func newStdioMCPClient(ctx context.Context, server, workDir, command string, env
 		return nil, err
 	}
 	c := &stdioMCPClient{
-		server:  server,
-		w:       stdin,
-		pending: map[int]chan stdioRPCResponse{},
-		closeCh: make(chan struct{}),
-		cmd:     cmd,
-		stdin:   stdin,
-		stderr:  stderr,
+		server:   server,
+		w:        stdin,
+		pending:  map[int]chan stdioRPCResponse{},
+		closeCh:  make(chan struct{}),
+		waitDone: make(chan struct{}),
+		cmd:      cmd,
+		stdin:    stdin,
+		stderr:   stderr,
 	}
 	go c.readLoop(stdout)
 	if err := c.initialize(ctx); err != nil {
@@ -199,16 +203,46 @@ func (c *stdioMCPClient) call(ctx context.Context, method string, params any) (j
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-c.closeCh:
-		if msg := c.stderr.String(); msg != "" {
-			return nil, fmt.Errorf("mcp: connection closed (%s)", msg)
-		}
-		return nil, fmt.Errorf("mcp: connection closed")
+		return nil, c.closedError()
 	case resp := <-ch:
 		if resp.Error != nil {
 			return nil, resp.Error
 		}
 		return resp.Result, nil
 	}
+}
+
+// reap waits for the child process in the background, once, and returns a
+// channel that closes when it has exited. os/exec finishes copying the child's
+// stderr into the tail buffer only when Wait returns.
+func (c *stdioMCPClient) reap() <-chan struct{} {
+	c.waitOnce.Do(func() {
+		if c.cmd == nil || c.cmd.Process == nil {
+			close(c.waitDone)
+			return
+		}
+		go func() {
+			_ = c.cmd.Wait()
+			close(c.waitDone)
+		}()
+	})
+	return c.waitDone
+}
+
+// closedError reports a closed connection together with what the server wrote
+// to stderr. The read loop sees stdout close before the stderr copy is
+// guaranteed to be complete, so a server that prints its reason and exits could
+// otherwise be reported with no reason at all. Wait briefly for the exit; a
+// server that closed stdout but keeps running is not waited for.
+func (c *stdioMCPClient) closedError() error {
+	select {
+	case <-c.reap():
+	case <-time.After(2 * time.Second):
+	}
+	if msg := c.stderr.String(); msg != "" {
+		return fmt.Errorf("mcp: connection closed (%s)", msg)
+	}
+	return fmt.Errorf("mcp: connection closed")
 }
 
 func (c *stdioMCPClient) initialize(ctx context.Context) error {
@@ -289,7 +323,7 @@ func (c *stdioMCPClient) Close() error {
 		}
 		if c.cmd != nil && c.cmd.Process != nil {
 			_ = c.cmd.Process.Kill()
-			_ = c.cmd.Wait()
+			<-c.reap()
 		}
 	})
 	return nil
