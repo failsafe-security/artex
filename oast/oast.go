@@ -33,6 +33,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/db"
 )
@@ -225,10 +226,7 @@ func (o *OAST) Mint(taskID int64, label string, ttl time.Duration) (Token, error
 	if ttl < time.Minute {
 		ttl = time.Minute
 	}
-	label = strings.TrimSpace(label)
-	if len(label) > 200 {
-		label = label[:200]
-	}
+	label = truncateUTF8(strings.TrimSpace(label), 200)
 
 	var lastErr error
 	for range 5 {
@@ -299,9 +297,6 @@ func validToken(token string) bool {
 }
 
 func (o *OAST) handle(w http.ResponseWriter, r *http.Request) {
-	// Read at most maxBodyBytes+1 so an oversized body is detectable without
-	// buffering the whole request.
-	body, _ := readLimited(r.Body, maxBodyBytes)
 	token := tokenFromRequest(r)
 	if !validToken(token) {
 		ok(w)
@@ -323,19 +318,21 @@ func (o *OAST) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	body, _ := readLimited(r.Body, maxBodyBytes)
+
 	bodyText := strings.ToValidUTF8(string(body), "�")
 	if len(bodyText) > maxBodyBytes {
-		bodyText = bodyText[:maxBodyBytes]
+		bodyText = truncateUTF8(bodyText, maxBodyBytes)
 	}
 	_, err = o.store.InsertOASTInteraction(db.OASTInteraction{
 		Token:     token,
 		TaskID:    row.TaskID,
 		Proto:     "http",
-		Method:    truncate(r.Method, 16),
-		Host:      truncate(r.Host, 255),
-		Path:      truncate(r.URL.RequestURI(), 2048),
-		Peer:      truncate(remoteHost(r.RemoteAddr), 64),
-		UserAgent: truncate(r.UserAgent(), 512),
+		Method:    truncateUTF8(r.Method, 16),
+		Host:      truncateUTF8(r.Host, 255),
+		Path:      truncateUTF8(r.URL.RequestURI(), 2048),
+		Peer:      truncateUTF8(remoteHost(r.RemoteAddr), 64),
+		UserAgent: truncateUTF8(r.UserAgent(), 512),
 		Body:      bodyText,
 	})
 	if err != nil {
@@ -379,11 +376,20 @@ func readLimited(r io.Reader, limit int) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r, int64(limit)))
 }
 
-func truncate(s string, n int) string {
+// truncateUTF8 clips s to at most n bytes without splitting a multi-byte UTF-8
+// rune, preventing invalid UTF-8 sequences in PostgreSQL TEXT inserts.
+func truncateUTF8(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n]
+	s = s[:n]
+	for i := 0; i < utf8.UTFMax-1 && len(s) > 0; i++ {
+		if r, size := utf8.DecodeLastRuneInString(s); r != utf8.RuneError || size != 1 {
+			break
+		}
+		s = s[:len(s)-1]
+	}
+	return s
 }
 
 // rateLimiter enforces a global and a per-token per-second budget. Excess

@@ -41,7 +41,7 @@ services:
     # ARTEX_MEMORY_LIMIT / ARTEX_PIDS_LIMIT in .env.safe.
     mem_limit: ${ARTEX_MEMORY_LIMIT:-4g}
     memswap_limit: ${ARTEX_MEMORY_LIMIT:-4g}
-    pids_limit: ${ARTEX_PIDS_LIMIT:-512}
+    pids_limit: ${ARTEX_PIDS_LIMIT:-1024}
     ports:
       # Console and API. Localhost only by default.
       - "127.0.0.1:8787:8787"

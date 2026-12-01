@@ -112,3 +112,18 @@ func TestStaticSedPrefixAnalysisBound(t *testing.T) {
 		t.Fatal("unbounded prefix analysis accepted")
 	}
 }
+
+func TestTrustedSystemUtilityRejectsShadowedPath(t *testing.T) {
+	if !trustedSystemUtility("cat", "cat") {
+		t.Fatal("expected system cat to be trusted")
+	}
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "cat")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho hijacked\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if trustedSystemUtility("cat", "cat") {
+		t.Fatal("shadowed cat in PATH must not be trusted")
+	}
+}

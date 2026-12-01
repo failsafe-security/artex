@@ -76,3 +76,29 @@ func TestTaskAssetSharingLegacyArchiveDefault(t *testing.T) {
 		t.Fatal("archives created before the sharing field must restore with sharing disabled")
 	}
 }
+
+func TestIsolatedTaskAgentCannotAttachForeignCompanyScope(t *testing.T) {
+	d, assets, companies := testSetup(t)
+	defer d.Close()
+	task, err := d.CreateTask("isolated company scope", "goal", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.DeleteTask(task.ID)
+	otherID, _, err := companies.UpsertCompany(fmt.Sprintf("isolated-foreign-%d", task.ID), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer companies.DeleteCompany(otherID)
+
+	if _, err := assets.AddAgentScope(task.ID, "company", fmt.Sprint(otherID), "agent guess", "agent"); err == nil {
+		t.Fatal("agent must not attach an unlinked company while share_global_assets is off")
+	}
+	// Operator manual attachment still works, and once linked an agent re-add is accepted.
+	if _, err := assets.AddAgentScope(task.ID, "company", fmt.Sprint(otherID), "operator link", "manual"); err != nil {
+		t.Fatalf("manual company link failed: %v", err)
+	}
+	if _, err := assets.AddAgentScope(task.ID, "company", fmt.Sprint(otherID), "already linked", "agent"); err != nil {
+		t.Fatalf("already-linked company should be accepted: %v", err)
+	}
+}

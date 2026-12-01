@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
@@ -159,6 +160,40 @@ func TestRateLimiter(t *testing.T) {
 	if !l.allow("a", now.Add(time.Second)) {
 		t.Fatal("a new second should reset the budget")
 	}
+}
+
+func TestTruncateUTF8PreservesValidity(t *testing.T) {
+	// Replacement character U+FFFD is 3 bytes; slicing at 4 must back off to 3
+	// rather than leaving a broken UTF-8 sequence that PostgreSQL rejects.
+	s := strings.Repeat("\ufffd", 5)
+	got := truncateUTF8(s, 4)
+	if len(got) != 3 || !utf8.ValidString(got) {
+		t.Fatalf("truncateUTF8(%q, 4) = %q (len=%d, valid=%v)", s, got, len(got), utf8.ValidString(got))
+	}
+}
+
+func TestHandleSkipsBodyReadOnMalformedToken(t *testing.T) {
+	o := &OAST{limiter: newRateLimiter(10, 10), now: time.Now}
+	readCalled := false
+	req := httptest.NewRequest(http.MethodPost, "http://example.test/not-a-token", nil)
+	req.Body = io.NopCloser(errReader{onRead: func() { readCalled = true }})
+	rec := httptest.NewRecorder()
+	o.handle(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d, want 200", rec.Code)
+	}
+	if readCalled {
+		t.Fatal("handle should not read request body before validating the token")
+	}
+}
+
+type errReader struct{ onRead func() }
+
+func (e errReader) Read([]byte) (int, error) {
+	if e.onRead != nil {
+		e.onRead()
+	}
+	return 0, io.EOF
 }
 
 func TestListenerRecordsKnownToken(t *testing.T) {

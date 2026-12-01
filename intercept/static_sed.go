@@ -135,6 +135,30 @@ func applyStaticSed(content string, subs []staticSedSubstitution) (string, bool)
 	return content, true
 }
 
+func trustedSystemUtility(name, base string) bool {
+	found, err := exec.LookPath(name)
+	if err != nil {
+		return false
+	}
+	found = filepath.Clean(found)
+	if found != "/bin/"+base && found != "/usr/bin/"+base {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(found)
+	if err != nil {
+		return false
+	}
+	resolved = filepath.Clean(resolved)
+	inSystemDir := false
+	for _, prefix := range []string{"/bin/", "/usr/bin/", "/usr/lib/", "/usr/libexec/"} {
+		if strings.HasPrefix(resolved, prefix) {
+			inSystemDir = true
+			break
+		}
+	}
+	return inSystemDir && nativeInterpreterFile(resolved)
+}
+
 func generatedSedSnapshot(stmt *syntax.Stmt, args []*syntax.Word, dir, target string, generated map[string]scriptReference) (string, string, bool) {
 	if len(args) != 3 {
 		return "", "", false
@@ -143,12 +167,7 @@ func generatedSedSnapshot(stmt *syntax.Stmt, args []*syntax.Word, dir, target st
 	if !known || (name != "sed" && name != "/bin/sed" && name != "/usr/bin/sed") {
 		return "", "", false
 	}
-	executable, err := exec.LookPath(name)
-	if err != nil {
-		return "", "", false
-	}
-	executable, err = filepath.EvalSymlinks(executable)
-	if err != nil || (executable != "/bin/sed" && executable != "/usr/bin/sed") || !nativeInterpreterFile(executable) {
+	if !trustedSystemUtility(name, "sed") {
 		return "", "", false
 	}
 	program, known := staticWord(args[1])
@@ -306,13 +325,7 @@ func staticSedPrefixKnown(tree *syntax.File, target *syntax.Stmt, remaining *int
 					safe = false
 				}
 			case "cat", "mkdir", "chmod", "sed":
-				executable, err := exec.LookPath(name)
-				if err != nil {
-					safe = false
-					break
-				}
-				executable, err = filepath.EvalSymlinks(executable)
-				if err != nil || (executable != "/bin/"+base && executable != "/usr/bin/"+base) || !nativeInterpreterFile(executable) {
+				if !trustedSystemUtility(name, base) {
 					safe = false
 					break
 				}

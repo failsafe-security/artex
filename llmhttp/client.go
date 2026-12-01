@@ -14,6 +14,9 @@ import (
 // http, https, and socks5, matching the profile configuration contract.
 func NewClient(rawProxy string) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// Concurrent workers, planner, and main agent share one LLM host; Go's
+	// default MaxIdleConnsPerHost (2) closes and re-handshakes TLS under load.
+	transport.MaxIdleConnsPerHost = 32
 	rawProxy = strings.TrimSpace(rawProxy)
 	if rawProxy == "" {
 		transport.Proxy = nil

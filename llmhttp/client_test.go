@@ -22,4 +22,7 @@ func TestNewClientUsesNativeSOCKS5Proxy(t *testing.T) {
 	if proxyURL == nil || proxyURL.Scheme != "socks5" || proxyURL.Host != "127.0.0.1" || proxyURL.User.String() != "user:pass" {
 		t.Fatalf("proxy URL=%v", proxyURL)
 	}
+	if transport.MaxIdleConnsPerHost < 32 {
+		t.Fatalf("MaxIdleConnsPerHost=%d, want >= 32", transport.MaxIdleConnsPerHost)
+	}
 }

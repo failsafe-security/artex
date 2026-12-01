@@ -385,7 +385,6 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// mixes in volatile per-intent data and loses cross-intent cache reuse; this is a deliberate trade-off (losing the intent is far worse than saving tokens).
 	// Diverging from the planner's "situation block in the user turn" is intentional: the planner is itself the one producing intents and has no single mandate,
 	// the worker has one. Only the [global situation overview] stays in the launch user message — it is degradable and tolerates staleness, so losing it does no harm.
-	overview := renderWorkerGraphOverview(tsx.graphOverviewData())
 	proxyAddr := w.proxyAddr
 	if w.proxyAddrFn != nil {
 		proxyAddr = w.proxyAddrFn()
@@ -476,14 +475,6 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 			emit(r)
 		}
 	}
-	// The intent / launch instruction / intent-anchored assets are already delivered with the system prompt (see the sysBody assembly above).
-	// This launch user message only carries the [global situation overview] — degradable big-picture context that can be squeezed out harmlessly.
-	// In the rare case that marshalling the overview fails and it is empty, fall back to a one-line launch prompt so the first turn has no empty user message.
-	input := overview
-	if strings.TrimSpace(input) == "" {
-		input = "Start executing the intent assigned to you in the system prompt: do only it, produce only facts, assets and findings, and stop when done."
-	}
-
 	// Experimental: when enabled, noa takes over context compression (archives are kept persistently under <workDir>/noa/<SessionID>).
 	noaSession := WorkerSessionID(ts.ID(), intent.ID)
 	enableNoa(&opts, w.noaEnabledFn, w.workDir, noaSession, noaWarn(noaSession))
@@ -499,11 +490,21 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	if w.tx != nil {
 		_ = s.Resume(opts.SessionID)
 		alreadyRecorded = requestID != "" && hasWorkerChatMessage(s.Messages(), requestID)
-		if len(s.Messages()) > 0 && message == "" {
+		if len(s.Messages()) > 0 {
 			seedUnlockFromHistory(s.Messages(), def.UnlockSkill)
+		}
+	}
+	var input string
+	if len(s.Messages()) > 0 {
+		if message == "" {
 			input = "Continue executing."
-		} else if len(s.Messages()) > 0 {
-			seedUnlockFromHistory(s.Messages(), def.UnlockSkill)
+		}
+	} else {
+		// Fresh intent launch: build the read-only global overview without coverage
+		// queries (renderWorkerGraphOverview drops coverage anyway).
+		input = renderWorkerGraphOverview(tsx.graphOverviewDataWithOptions(false))
+		if strings.TrimSpace(input) == "" {
+			input = "Start executing the intent assigned to you in the system prompt: do only it, produce only facts, assets and findings, and stop when done."
 		}
 	}
 	if message != "" {

@@ -358,6 +358,10 @@ func (t *ToolSet) graphOverview() actool.CoreTool {
 // the model needn't spend a turn calling the tool — every plan round starts with
 // an empty context and always needs this first).
 func (t *ToolSet) graphOverviewData() map[string]any {
+	return t.graphOverviewDataWithOptions(true)
+}
+
+func (t *ToolSet) graphOverviewDataWithOptions(includeCoverage bool) map[string]any {
 	out := map[string]any{}
 	// goals summary folded in so the planner needn't call list_goals each round.
 	goals, _ := t.ts.ListByKind(db.KindGoal, 100)
@@ -527,7 +531,7 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	// When the asset-coverage feature is off (coverageDisabled): keep only host_count (awareness of the number of target hosts),
 	// drop the coverage metrics denominator/tested/pct/by_type/note so they neither pollute the context nor lead the model towards
 	// the hidden add_task_scope/list_untested_assets.
-	if t.as != nil && t.ts != nil && t.taskID > 0 {
+	if includeCoverage && t.as != nil && t.ts != nil && t.taskID > 0 {
 		{
 			m := map[string]any{}
 			if !t.coverageDisabled {

@@ -170,6 +170,24 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 		if err != nil {
 			return ts, err
 		}
+		if source == "agent" {
+			var shared bool
+			if serr := s.db.QueryRow(`SELECT share_global_assets FROM tasks WHERE id=$1 AND deleted_at IS NULL`, taskID).Scan(&shared); serr != nil {
+				return ts, serr
+			}
+			if !shared {
+				var linked bool
+				if comp != nil {
+					if lerr := s.db.QueryRow(`WITH `+directTaskContextCTE+`
+SELECT EXISTS(SELECT 1 FROM task_scope ts JOIN context_tasks ctx ON ctx.task_id=ts.task_id WHERE ts.kind='company' AND ts.company_id=$2)`, taskID, comp.ID).Scan(&linked); lerr != nil {
+						return ts, lerr
+					}
+				}
+				if !linked {
+					return ts, fmt.Errorf("company %q is not linked to this isolated task (enable share_global_assets or link the company manually)", value)
+				}
+			}
+		}
 		if comp == nil {
 			return ts, fmt.Errorf("company not found: %s (confirm with list_companies first, or create the company)", value)
 		}

@@ -110,7 +110,7 @@ func (o *OAST) Tools() []actool.CoreTool {
 			for _, item := range items {
 				v := view{OASTInteraction: item}
 				if len(v.Body) > maxToolBody {
-					v.Body = v.Body[:maxToolBody]
+					v.Body = truncateUTF8(v.Body, maxToolBody)
 					v.BodyTruncated = true
 				}
 				out = append(out, v)
