@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- **The image holds the tools its own prompts name, pinned and verified**: the approval policy, the Bash tool description and the built-in rules name `sqlmap`, `hydra` with `rockyou.txt`, `mysql`, `psql` and interactive `ssh`, and agents write Python against `requests`, but the image had none of them. An agent that followed its instructions got "command not found" and then tried to install the tool at run time from whatever source it could reach. The image now ships `openssh-client`, `sshpass`, the MySQL and PostgreSQL clients and `hydra` (Debian packages from a recorded snapshot.debian.org timestamp), `ffuf` and the ProjectDiscovery `httpx` probe (built from source at exact versions), `sqlmap` in its own virtual environment and `requests` in the default interpreter (lockfiles with hashes, wheels only), and ten wordlists under `/usr/share/wordlists` including `rockyou.txt` (one SecLists commit, SHA-256 per file checked at build). `image/tool-inventory.txt` states what the image holds and what it deliberately does not; `artex-verify-tools` asserts it inside the image at the end of the build and from `make verify`, and a repository-wide test (`internal/toolinventory`) fails when shipped text names a known tool that has no line there. Text that named tools the image does not carry was reworded: `medusa` and `ncrack` are gone from the approval policy and `msfconsole` from the interactive-shell note. No approval rule changes in this step, so the new tools run under the existing policy. The image grows by about 500 MB (2.43 GB to 2.93 GB), of which `hydra` and its 70 dependencies are 148 MB and `rockyou.txt` 134 MB. Pins and how to move them are in `UPSTREAM.md`.
+
+### Changed
+
+- **Every Debian package in the image comes from a fixed archive snapshot**: `Dockerfile.safe` points apt at snapshot.debian.org at the timestamp the Python base image was built from, and fails if a new base image names another. This covers the packages the image already installed and the libraries Playwright installs for Chromium, which used to come from the live mirror, so two builds of one commit could differ. A Debian security update published after the snapshot date reaches the image only when the snapshot is moved (`DEBIAN_SNAPSHOT`, together with the base image digest).
+
 ## [v0.3.32-failsafe.3] - 2026-12-09
 
 ### Security
