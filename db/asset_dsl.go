@@ -137,9 +137,17 @@ func tokenize(s string) ([]tok, error) {
 //   and_expr = atom    (AND atom)*
 //   atom     = FIELD | BARE | '(' expr ')'
 
+const (
+	// maxDSLLength and maxDSLDepth bound ParseDSL against deeply nested or
+	// oversized queries that could exhaust stack or memory.
+	maxDSLLength = 4096
+	maxDSLDepth  = 32
+)
+
 type dslParser struct {
 	tokens []tok
 	pos    int
+	depth  int
 }
 
 func (p *dslParser) peek() tok {
@@ -203,7 +211,12 @@ func (p *dslParser) parseAtom() (*astNode, error) {
 		return leafNode(*t.expr), nil
 	case tkLP:
 		p.consume()
+		p.depth++
+		if p.depth > maxDSLDepth {
+			return nil, fmt.Errorf("DSL syntax error: nesting depth exceeds limit (%d)", maxDSLDepth)
+		}
 		node, err := p.parseOr()
+		p.depth--
 		if err != nil {
 			return nil, err
 		}
@@ -234,6 +247,9 @@ func (p *dslParser) parseAtom() (*astNode, error) {
 func ParseDSL(s string) (*astNode, error) {
 	if strings.TrimSpace(s) == "" {
 		return nil, nil
+	}
+	if len(s) > maxDSLLength {
+		return nil, fmt.Errorf("DSL query exceeds maximum length (%d bytes)", maxDSLLength)
 	}
 	tokens, err := tokenize(s)
 	if err != nil {

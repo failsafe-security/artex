@@ -755,19 +755,20 @@ function AssetsContent() {
               const isHttp = a.service_type === "http";
               const svc = a.service_name || (isHttp ? "http" : "") || a.service_type || "";
               let domainCell: React.ReactNode = "—";
-              if (isHttp && a.url) {
+              const safeHttpUrl = a.url && /^https?:\/\//i.test(a.url.trim()) ? a.url.trim() : "";
+              if (isHttp && safeHttpUrl) {
                 domainCell = (
                   <a
-                    href={a.url}
+                    href={safeHttpUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="text-blue-600 hover:underline dark:text-blue-400"
                   >
-                    {a.domain || a.url}
+                    {a.domain || safeHttpUrl}
                   </a>
                 );
-              } else if (a.domain) {
-                domainCell = a.domain;
+              } else if (a.domain || a.url) {
+                domainCell = a.domain || a.url;
               }
               return (
                 <TableRow key={a.id} className={selected.has(a.id) ? "bg-muted/40" : undefined}>

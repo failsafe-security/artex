@@ -635,8 +635,7 @@ func (s *Server) setAssetAuth(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Auth []map[string]any `json:"auth"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, 400, "invalid JSON: "+err.Error())
+	if !decodeCompanyMutationRequest(w, r, &req) {
 		return
 	}
 	items, err := db.NormalizeAuth(req.Auth, db.AuthSourceOperator, false)

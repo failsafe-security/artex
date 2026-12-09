@@ -1676,6 +1676,10 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		if req.ProfileID != nil {
 			if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
 				if apiKey == "" {
+					if !savedKeyAllowedForEndpoint(p.Format, p.BaseURL, req.Provider, req.BaseURL) {
+						writeJSON(w, 200, map[string]any{"ok": false, "error": "re-enter api_key when changing provider or base_url"})
+						return
+					}
 					apiKey = p.APIKey
 				}
 				if baseURL == "" {
@@ -1733,6 +1737,10 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	if req.ProfileID != nil && (cfg.APIKey == "" || cfg.SessionHeaderKey == "") {
 		if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
 			if cfg.APIKey == "" {
+				if !savedKeyAllowedForEndpoint(p.Format, p.BaseURL, req.Provider, req.BaseURL) {
+					writeJSON(w, 200, map[string]any{"ok": false, "error": "re-enter api_key when changing provider or base_url"})
+					return
+				}
 				cfg.APIKey = p.APIKey
 			}
 			if cfg.SessionHeaderKey == "" {
@@ -1742,8 +1750,17 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	}
 	if cfg.APIKey == "" {
 		s.cfgMu.Lock()
-		cfg.APIKey = s.llmCfg.APIKey
+		savedKey := s.llmCfg.APIKey
+		savedBase := s.llmCfg.BaseURL
+		savedProv := string(s.llmCfg.Format)
 		s.cfgMu.Unlock()
+		if savedKey != "" {
+			if !savedKeyAllowedForEndpoint(savedProv, savedBase, req.Provider, req.BaseURL) {
+				writeJSON(w, 200, map[string]any{"ok": false, "error": "re-enter api_key when changing provider or base_url"})
+				return
+			}
+			cfg.APIKey = savedKey
+		}
 	}
 	if cfg.APIKey == "" {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": "no API key provided"})
