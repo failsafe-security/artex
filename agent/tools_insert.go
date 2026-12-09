@@ -741,7 +741,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		t.addFinding(), t.recordFact(), t.recordIntelligence(),
 		// asset management (handlers guard nil store internally).
 		// add_company_scope is not given to workers: defining a company's asset scope is the job of the planner/main agent/Auto, a worker only carries out exploration.
-		t.insertAssets(), t.listAssets(),
+		t.insertAssets(), t.ingestScanOutput(), t.listAssets(),
 		// list_credentials: the operator-supplied credentials of the companies linked to the task. A worker
 		// does not get list_companies, so this is how it reads the credentials its launch overview lists.
 		t.listCredentials(),
