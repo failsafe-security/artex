@@ -407,7 +407,7 @@ func execPython(ctx context.Context, interp, key, code string, params map[string
 	defer cancel()
 	c := exec.Command(interp, tmp)
 	c.Dir = workDir
-	extraEnv := toolguard.EnsureTempEnv(workDir, sessionEnv)
+	extraEnv := append(toolguard.EnsureTempEnv(workDir, sessionEnv), "PYTHONSAFEPATH=1")
 	for k, v := range params { // mirror scalar params to TOOL_<NAME>
 		if sv, ok := scalarStr(v); ok {
 			extraEnv = append(extraEnv, "TOOL_"+strings.ToUpper(k)+"="+sv)
