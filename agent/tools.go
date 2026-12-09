@@ -1267,12 +1267,14 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		"vulnclass": str("Vulnerability class"), "name": str("Finding name"), "severity": str("critical|high|medium|low"), "summary": str("Finding summary"),
 		"intent_id": idp("Intent id in the current task"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Affected asset ids"},
 		"evidence":         str("Evidence/PoC text"),
+		"force":            map[string]any{"type": "boolean", "description": "Optional: set true to record a finding even when it shares the same deterministic fingerprint (class + target + endpoint/param) as an existing finding in this task"},
 		"evidence_hint_id": idp("Optional: ID of the hint node in this task that corresponds to this finding; its structured traffic_refs are carried over automatically; it must not reference an inherited hint or another finding's hint"),
 		"traffic_refs": map[string]any{"type": "array", "description": "Optional; for HTTP/HTTPS findings first search and verify one by one that the requests/responses really support the finding's conclusion, then fill in the real IDs in reproduction order. For non-HTTP findings such as TCP, or when nothing was captured or no exact record can be found, omit it or pass [] - this does not block reporting; explain the reason in evidence and provide other verifiable evidence. Do not guess IDs, infer an association from domain/time, or repeat a probe merely to capture a missing request. Roles: baseline = normal control / proof = proof of the vulnerability / verification = additional verification / supporting = supporting evidence.",
 			"items": obj(map[string]any{"traffic_id": str("Real traffic ID returned by traffic_search"), "role": map[string]any{"type": "string", "enum": []string{"baseline", "proof", "verification", "supporting"}}, "note": str("How this traffic supports the finding's conclusion")}, "traffic_id")},
 	}, "vulnclass", "severity", "summary"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 		var a struct {
 			VulnClass, Name, Severity, Summary, Evidence string
+			Force                                        bool              `json:"force"`
 			IntentID                                     json.RawMessage   `json:"intent_id"`
 			AssetIDs                                     []json.RawMessage `json:"asset_ids"`
 			TrafficRefs                                  []db.TrafficRef   `json:"traffic_refs"`
@@ -1300,6 +1302,31 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			return actool.Errorf(err.Error()), nil
 		}
 		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs)}
+		if !a.Force {
+			if fp := FindingFingerprint(input); fp != "" {
+				if existing, lerr := t.ts.ListFindingCandidates(200); lerr == nil {
+					for _, cand := range existing {
+						candFP := FindingFingerprint(db.RecordFindingInput{
+							VulnClass: cand.VulnClass,
+							Name:      cand.Name,
+							Summary:   cand.Summary,
+							Evidence:  cand.Evidence,
+							AssetIDs:  cand.AssetIDs,
+						})
+						if candFP == fp {
+							dupPayload, _ := json.Marshal(map[string]any{
+								"duplicate":       true,
+								"finding_id":      cand.FindingID,
+								"finding_node_id": cand.NodeID,
+								"fingerprint":     fp,
+								"note":            "An identical finding (same class, target, and endpoint/parameter) is already recorded in this task. Bind any additional traffic to the existing finding_id instead of creating a duplicate, or pass force=true if this is a genuinely distinct vulnerability.",
+							})
+							return actool.Text(fmt.Sprintf("duplicate finding skipped: existing node %d\n%s", cand.NodeID, dupPayload)), nil
+						}
+					}
+				}
+			}
+		}
 		var recorded *db.RecordedFinding
 		if t.findingRecorder != nil {
 			recorded, err = t.findingRecorder.Record(ctx, input, refs)
