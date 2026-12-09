@@ -50,7 +50,13 @@ func (s *Server) exportTrafficHAR(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	var taskHosts []string
+	taskScoped := false
 	if rawTaskID := strings.TrimSpace(q.Get("task_id")); rawTaskID != "" {
+		taskScoped = true
+		if s.m.Assets() == nil {
+			writeErr(w, http.StatusServiceUnavailable, "asset store unavailable")
+			return
+		}
 		taskID, err := strconv.ParseInt(rawTaskID, 10, 64)
 		if err != nil || taskID <= 0 || s.m.ResolveTask(rawTaskID) == nil {
 			writeErr(w, http.StatusNotFound, "task not found")
@@ -61,6 +67,16 @@ func (s *Server) exportTrafficHAR(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+	}
+	if taskScoped && len(taskHosts) == 0 {
+		stamp := time.Now().UTC().Format("20060102-150405")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="artex-traffic-`+stamp+`.har"`)
+		w.Header().Set("X-ARTEX-HAR-Exported", "0")
+		w.Header().Set("X-ARTEX-HAR-Total-Matched", "0")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"log":{"version":"1.2","creator":{"name":"FailSafe ARTEX","version":"v0.3.32"},"entries":[]}}`))
+		return
 	}
 	pageQuery := traffic.PageQuery{
 		Hosts:   taskHosts,

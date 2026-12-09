@@ -42,4 +42,14 @@ func TestTrafficHARHandlersImportAndExport(t *testing.T) {
 	if !strings.Contains(w2.Body.String(), "https://api.example.com/v1/profile") {
 		t.Fatalf("exported HAR missing imported URL: %s", w2.Body.String())
 	}
+
+	// Alert 4 regression: task_id with nil asset store fails closed (503) instead of exporting global traffic.
+	w3 := httptest.NewRecorder()
+	s.exportTrafficHAR(w3, httptest.NewRequest(http.MethodGet, "/api/traffic/export/har?task_id=42", nil))
+	if w3.Code != http.StatusServiceUnavailable {
+		t.Fatalf("task_id without asset store expected 503, got %d body=%s", w3.Code, w3.Body.String())
+	}
+	if strings.Contains(w3.Body.String(), "api.example.com") {
+		t.Fatalf("task_id query leaked global traffic: %s", w3.Body.String())
+	}
 }

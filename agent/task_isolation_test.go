@@ -93,4 +93,54 @@ func TestLocalFileToolsIsolateTaskAFromTaskBAndHostTmp(t *testing.T) {
 	if err != nil || !res.IsError {
 		t.Fatalf("task A unexpectedly listed task B dir: %s %v", res.Flatten(), err)
 	}
+
+	// Alert 1 regression: case-variant JSON keys (File_Path / PATH) must not bypass confinement.
+	for _, rawIn := range []string{
+		`{"File_Path":` + jsonQuote(taskBSecret) + `}`,
+		`{"FILE_PATH":` + jsonQuote(outsideTmp) + `}`,
+		`{"file_path":"a.txt","File_Path":` + jsonQuote(taskBSecret) + `}`,
+	} {
+		res, err = readTool.Call(context.Background(), []byte(rawIn), tc)
+		if err != nil || !res.IsError || strings.Contains(res.Flatten(), "task-B-secret") || strings.Contains(res.Flatten(), "global-secret") {
+			t.Fatalf("case-variant Read unexpectedly succeeded for %s: %s %v", rawIn, res.Flatten(), err)
+		}
+	}
+	res, err = lsTool.Call(context.Background(), []byte(`{"PATH":`+jsonQuote(taskBRoot)+`}`), tc)
+	if err != nil || !res.IsError {
+		t.Fatalf("case-variant LS unexpectedly succeeded: %s %v", res.Flatten(), err)
+	}
+
+	// Alert 2 regression: dangling file and directory symlinks pointing outside workspace must be rejected on Write.
+	outsideTarget := filepath.Join(t.TempDir(), "pwned.txt")
+	danglingFile := filepath.Join(taskARun, "dangling_out.txt")
+	if err := os.Symlink(outsideTarget, danglingFile); err != nil {
+		t.Fatal(err)
+	}
+	inDanglingFile, _ := json.Marshal(map[string]any{"file_path": "dangling_out.txt", "content": "escape"})
+	res, err = writeTool.Call(context.Background(), inDanglingFile, tc)
+	if err != nil || !res.IsError {
+		t.Fatalf("Write through dangling file symlink should fail, got %s %v", res.Flatten(), err)
+	}
+	if _, statErr := os.Stat(outsideTarget); !os.IsNotExist(statErr) {
+		t.Fatalf("outside target %s was created through dangling symlink", outsideTarget)
+	}
+
+	outsideDir := filepath.Join(t.TempDir(), "newdir")
+	danglingDir := filepath.Join(taskARun, "dangling_dir")
+	if err := os.Symlink(outsideDir, danglingDir); err != nil {
+		t.Fatal(err)
+	}
+	inDanglingDir, _ := json.Marshal(map[string]any{"file_path": "dangling_dir/pwned.txt", "content": "escape"})
+	res, err = writeTool.Call(context.Background(), inDanglingDir, tc)
+	if err != nil || !res.IsError {
+		t.Fatalf("Write through dangling dir symlink should fail, got %s %v", res.Flatten(), err)
+	}
+	if _, statErr := os.Stat(filepath.Join(outsideDir, "pwned.txt")); !os.IsNotExist(statErr) {
+		t.Fatalf("outside file was created through dangling directory symlink")
+	}
+}
+
+func jsonQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

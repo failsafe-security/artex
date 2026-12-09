@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [v0.3.32-failsafe.3] - 2026-12-09
+
+### Security
+
+- **Local workspace file-tool confinement hardening (`agent/local_file_tools.go`)**: normalizes and matches `file_path`/`path` JSON keys case-insensitively (rejecting duplicate case variants, non-string values, and malformed JSON fail-closed), and inspects dangling symlinks via `os.Lstat` + `os.Readlink` (with a 40-hop cap) so dangling file/directory symlinks pointing outside the task workspace cannot be followed on `Write`.
+- **Expanded startup secret scrubbing (`server/env_scrub.go`)**: also unsets `GOOGLE_API_KEY` and `ARTEX_LLM_PROXY` on startup so agent shells, custom tools, and stdio MCP clients never inherit Gemini fallback keys or authenticated proxy credentials.
+- **Task-scoped HAR export isolation (`server/traffic_har.go`)**: `GET /api/traffic/export/har?task_id=<id>` now short-circuits to an empty HAR 1.2 document when a task has zero recorded hosts (and fails closed with 503 if the asset store is unavailable), preventing accidental export of global traffic across engagements.
+- **LLM saved-key proxy pinning (`server/env_scrub.go`, `server/server.go`, `server/server_mgmt.go`)**: extends `savedKeyAllowedForEndpoint` to also pin `req.Proxy` against the saved profile/global proxy so a stored API key cannot be routed through a caller-supplied proxy on `http://` LLM endpoints.
+
 ## [v0.3.32-failsafe.2] - 2026-12-09
 
 ### Added

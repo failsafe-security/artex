@@ -1678,8 +1678,8 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		if req.ProfileID != nil {
 			if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
 				if apiKey == "" {
-					if !savedKeyAllowedForEndpoint(p.Format, p.BaseURL, req.Provider, req.BaseURL) {
-						writeJSON(w, 200, map[string]any{"ok": false, "error": "re-enter api_key when changing provider or base_url"})
+					if !savedKeyAllowedForEndpoint(p.Format, p.BaseURL, p.Proxy, req.Provider, req.BaseURL, req.Proxy) {
+						writeJSON(w, 200, map[string]any{"ok": false, "error": "re-enter api_key when changing provider, base_url, or proxy"})
 						return
 					}
 					apiKey = p.APIKey
@@ -1739,8 +1739,8 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	if req.ProfileID != nil && (cfg.APIKey == "" || cfg.SessionHeaderKey == "") {
 		if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
 			if cfg.APIKey == "" {
-				if !savedKeyAllowedForEndpoint(p.Format, p.BaseURL, req.Provider, req.BaseURL) {
-					writeJSON(w, 200, map[string]any{"ok": false, "error": "re-enter api_key when changing provider or base_url"})
+				if !savedKeyAllowedForEndpoint(p.Format, p.BaseURL, p.Proxy, req.Provider, req.BaseURL, req.Proxy) {
+					writeJSON(w, 200, map[string]any{"ok": false, "error": "re-enter api_key when changing provider, base_url, or proxy"})
 					return
 				}
 				cfg.APIKey = p.APIKey
@@ -1755,10 +1755,11 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		savedKey := s.llmCfg.APIKey
 		savedBase := s.llmCfg.BaseURL
 		savedProv := string(s.llmCfg.Format)
+		savedProxy := s.llmCfg.Proxy
 		s.cfgMu.Unlock()
 		if savedKey != "" {
-			if !savedKeyAllowedForEndpoint(savedProv, savedBase, req.Provider, req.BaseURL) {
-				writeJSON(w, 200, map[string]any{"ok": false, "error": "re-enter api_key when changing provider or base_url"})
+			if !savedKeyAllowedForEndpoint(savedProv, savedBase, savedProxy, req.Provider, req.BaseURL, req.Proxy) {
+				writeJSON(w, 200, map[string]any{"ok": false, "error": "re-enter api_key when changing provider, base_url, or proxy"})
 				return
 			}
 			cfg.APIKey = savedKey

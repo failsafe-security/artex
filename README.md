@@ -1,5 +1,5 @@
 > [!NOTE]
-> **`v0.3.32-failsafe.2` is live:** built from audited upstream `v0.3.32` source with a full English console, Burp-style Repeater, HAR 1.2 traffic import/export, deterministic `ingest_scan_output` (`nmap`/`nuclei`/`httpx`/`ffuf`), launch scope & engagement credentials (`list_credentials`), `nuclei-scan` skill, multi-model worker pools, optional `/mcp` server, opt-in HTTP OAST callback fabric (`oast_token` / `oast_poll`), and `diff_identity` authorization comparison.
+> **`v0.3.32-failsafe.3` is live:** built from audited upstream `v0.3.32` source with a full English console, Burp-style Repeater, HAR 1.2 traffic import/export, deterministic `ingest_scan_output` (`nmap`/`nuclei`/`httpx`/`ffuf`), launch scope & engagement credentials (`list_credentials`), `nuclei-scan` skill, multi-model worker pools, optional `/mcp` server, opt-in HTTP OAST callback fabric (`oast_token` / `oast_poll`), and `diff_identity` authorization comparison.
 
 <div align="center">
 
@@ -166,7 +166,7 @@ cp -R web/out/. server/webui/dist/
 
 CGO_ENABLED=0 go build \
   -trimpath -buildvcs=false -tags embedui \
-  -ldflags="-buildid= -X main.version=v0.3.32-failsafe.2" \
+  -ldflags="-buildid= -X main.version=v0.3.32-failsafe.3" \
   -o artex ./cmd/artex
 ```
 
@@ -211,7 +211,7 @@ flowchart TD
 
 ## What Is Different From Upstream
 
-| Area | Upstream `v0.3.32` default | FailSafe ARTEX (`v0.3.32-failsafe.2`) |
+| Area | Upstream `v0.3.32` default | FailSafe ARTEX (`v0.3.32-failsafe.3`) |
 | --- | --- | --- |
 | **Distribution** | Prebuilt images (`tomicdd/artex` had a backdoor in Nov 2026) | Compiled from audited source; digest-pinned base images |
 | **Network exposure** | Console on `0.0.0.0:8787`, proxy published on `8788` | Console on `127.0.0.1:8787`; proxy unpublished by default |

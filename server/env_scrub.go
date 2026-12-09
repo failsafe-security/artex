@@ -15,10 +15,12 @@ var startupSecretEnvVars = []string{
 	"ANTHROPIC_API_KEY",
 	"OPENAI_API_KEY",
 	"GEMINI_API_KEY",
+	"GOOGLE_API_KEY",
+	"ARTEX_LLM_PROXY",
 }
 
-// ScrubStartupSecrets unsets bootstrap database and LLM API key environment
-// variables from the current process environment.
+// ScrubStartupSecrets unsets bootstrap database, proxy, and LLM API key
+// environment variables from the current process environment.
 func ScrubStartupSecrets() {
 	for _, key := range startupSecretEnvVars {
 		_ = os.Unsetenv(key)
@@ -26,16 +28,33 @@ func ScrubStartupSecrets() {
 }
 
 // savedKeyAllowedForEndpoint reports whether a stored LLM API key saved for
-// (savedProvider, savedBaseURL) may be reused when testing or listing models
-// against (reqProvider, reqBaseURL). Empty request fields mean "keep saved".
-func savedKeyAllowedForEndpoint(savedProvider, savedBaseURL, reqProvider, reqBaseURL string) bool {
+// (savedProvider, savedBaseURL, savedProxy) may be reused when testing or
+// listing models against (reqProvider, reqBaseURL, reqProxy). Empty request
+// fields mean "keep saved".
+func savedKeyAllowedForEndpoint(savedProvider, savedBaseURL, savedProxy, reqProvider, reqBaseURL, reqProxy string) bool {
 	if rp := normalizeLLMProviderKey(reqProvider); rp != "" && rp != normalizeLLMProviderKey(savedProvider) {
 		return false
 	}
 	if rb := normalizeLLMBaseURLKey(reqBaseURL); rb != "" && rb != normalizeLLMBaseURLKey(savedBaseURL) {
 		return false
 	}
+	if rpx := normalizeLLMProxyKey(reqProxy); rpx != "" && rpx != normalizeLLMProxyKey(savedProxy) {
+		return false
+	}
 	return true
+}
+
+func normalizeLLMProxyKey(raw string) string {
+	s := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if s == "" {
+		return ""
+	}
+	if u, err := url.Parse(s); err == nil && u.Scheme != "" && u.Host != "" {
+		u.Scheme = strings.ToLower(u.Scheme)
+		u.Host = strings.ToLower(u.Host)
+		return strings.TrimRight(u.String(), "/")
+	}
+	return s
 }
 
 func normalizeLLMProviderKey(p string) string {

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -55,36 +56,63 @@ func (c *confinedFileTool) Call(ctx context.Context, in json.RawMessage, tc *act
 }
 
 func (c *confinedFileTool) checkAndRewriteInput(in json.RawMessage) (json.RawMessage, error) {
-	if len(in) == 0 {
+	if len(bytes.TrimSpace(in)) == 0 {
 		return in, nil
 	}
 	var m map[string]any
 	if err := json.Unmarshal(in, &m); err != nil {
-		return in, nil
+		return nil, fmt.Errorf("invalid tool arguments: %w", err)
 	}
-	changed := false
-	for _, key := range []string{"file_path", "path"} {
-		raw, ok := m[key]
-		if !ok || raw == nil {
+	seenCanon := map[string]bool{}
+	rewrites := map[string]struct {
+		canon string
+		val   string
+	}{}
+	for k, raw := range m {
+		var canon string
+		switch {
+		case strings.EqualFold(k, "file_path"):
+			canon = "file_path"
+		case strings.EqualFold(k, "path"):
+			canon = "path"
+		default:
+			continue
+		}
+		if seenCanon[canon] {
+			return nil, fmt.Errorf("duplicate %s parameter", canon)
+		}
+		seenCanon[canon] = true
+		if raw == nil {
 			continue
 		}
 		strVal, ok := raw.(string)
-		if !ok || strings.TrimSpace(strVal) == "" {
+		if !ok {
+			return nil, fmt.Errorf("%s must be a string", canon)
+		}
+		if strings.TrimSpace(strVal) == "" {
 			continue
 		}
 		resolved, allowed := resolveConfinedPath(c.hostRoot, c.defaultSubdir, strVal)
 		if !allowed {
 			return nil, fmt.Errorf("path %q is outside task workspace (%s)", strVal, c.hostRoot)
 		}
-		m[key] = resolved
-		changed = true
+		rewrites[k] = struct {
+			canon string
+			val   string
+		}{canon: canon, val: resolved}
 	}
-	if !changed {
+	if len(rewrites) == 0 {
 		return in, nil
+	}
+	for origKey, rw := range rewrites {
+		if origKey != rw.canon {
+			delete(m, origKey)
+		}
+		m[rw.canon] = rw.val
 	}
 	out, err := json.Marshal(m)
 	if err != nil {
-		return in, nil
+		return nil, fmt.Errorf("encode tool arguments: %w", err)
 	}
 	return out, nil
 }
@@ -128,11 +156,16 @@ func resolveConfinedPath(hostRoot, defaultSubdir, rawPath string) (string, bool)
 	return realCand, true
 }
 
+const maxSymlinkHops = 40
+
 // evalPathWithTail resolves symlinks on the deepest existing ancestor of p and
-// re-attaches any non-existent trailing path components.
+// re-attaches any non-existent trailing path components. Dangling symlinks are
+// inspected with os.Lstat and followed explicitly so a symlink pointing to a
+// non-existent target outside the workspace cannot bypass confinement on Write.
 func evalPathWithTail(p string) (string, error) {
 	cur := filepath.Clean(p)
 	var tail []string
+	hops := 0
 	for {
 		resolved, err := filepath.EvalSymlinks(cur)
 		if err == nil {
@@ -143,6 +176,27 @@ func evalPathWithTail(p string) (string, error) {
 		}
 		if !os.IsNotExist(err) {
 			return "", err
+		}
+		// EvalSymlinks returns ENOENT for both non-existent entries and dangling
+		// symlinks. Inspect with Lstat to catch and resolve dangling symlinks.
+		if info, lerr := os.Lstat(cur); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+			hops++
+			if hops > maxSymlinkHops {
+				return "", fmt.Errorf("too many symlink hops resolving %q", p)
+			}
+			target, rerr := os.Readlink(cur)
+			if rerr != nil {
+				return "", rerr
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(cur), target)
+			}
+			for i := len(tail) - 1; i >= 0; i-- {
+				target = filepath.Join(target, tail[i])
+			}
+			tail = nil
+			cur = filepath.Clean(target)
+			continue
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
