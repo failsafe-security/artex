@@ -61,6 +61,9 @@ export default function SystemSettingsPage() {
   const [deepSeekKeySet, setDeepSeekKeySet] = React.useState(false);
   const [deepSeekKeyInput, setDeepSeekKeyInput] = React.useState("");
   const [savingDeepSeekKey, setSavingDeepSeekKey] = React.useState(false);
+  const [searxngUrlSaved, setSearxngUrlSaved] = React.useState("");
+  const [searxngUrlInput, setSearxngUrlInput] = React.useState("");
+  const [savingSearxngUrl, setSavingSearxngUrl] = React.useState(false);
   const [savingTavilyKey, setSavingTavilyKey] = React.useState(false);
   const [proxyInput, setProxyInput] = React.useState("");
   const [savingProxy, setSavingProxy] = React.useState(false);
@@ -139,6 +142,8 @@ export default function SystemSettingsPage() {
     setBraveKeySet(!!s.brave_key_set);
     setTavilyKeySet(!!s.tavily_key_set);
     setDeepSeekKeySet(!!s.deepseek_search_key_set);
+    setSearxngUrlSaved(s.searxng_url ?? "");
+    setSearxngUrlInput(s.searxng_url ?? "");
     setProxyInput(s.web_search_proxy ?? "");
     const savedProxy = s.global_proxy ?? "";
     setGlobalProxyInput(savedProxy);
@@ -475,6 +480,18 @@ export default function SystemSettingsPage() {
       .finally(() => setSavingDeepSeekKey(false));
   };
 
+  const saveSearxngUrl = () => {
+    setSavingSearxngUrl(true);
+    api
+      .setSettings({ searxng_url: searxngUrlInput.trim() })
+      .then((s) => {
+        apply(s);
+        toast.success(t("settings.searxngUrlSaved"));
+      })
+      .catch((e) => toast.error(t("settings.saveFailedPrefix") + localizedError(e, t)))
+      .finally(() => setSavingSearxngUrl(false));
+  };
+
   const saveProxy = () => {
     setSavingProxy(true);
     api
@@ -668,6 +685,7 @@ export default function SystemSettingsPage() {
         brave_search_api_key: braveKeyInput,
         tavily_search_api_key: tavilyKeyInput,
         deepseek_search_api_key: deepSeekKeyInput,
+        searxng_url: searxngUrlInput.trim(),
       })
       .then((r) => {
         if (r.ok) toast.success(t("settings.searchTestSucceeded", { backend: r.backend, count: r.count }));
@@ -1563,6 +1581,7 @@ export default function SystemSettingsPage() {
                         <SelectItem value="brave-free">{t("settings.braveOption")}</SelectItem>
                         <SelectItem value="tavily">{t("settings.tavilyOption")}</SelectItem>
                         <SelectItem value="deepseek">{t("settings.deepSeekOption")}</SelectItem>
+                        <SelectItem value="searxng">{t("settings.searxngOption")}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -1593,6 +1612,40 @@ export default function SystemSettingsPage() {
                       </Button>
                     </div>
                     {deepSeekKeySet && <span className="text-xs text-emerald-500">{t("settings.keyConfigured")}</span>}
+                  </div>
+                )}
+
+                {webSearch && backend === "searxng" && (
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="searxng-url" className="font-normal text-muted-foreground text-sm">
+                      {t("settings.searxngUrl")}
+                      {searxngUrlSaved !== "" && (
+                        <span className="ml-2 text-emerald-500 text-xs">{t("settings.configured")}</span>
+                      )}
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="searxng-url"
+                        type="url"
+                        autoComplete="off"
+                        placeholder={t("settings.searxngUrlPlaceholder")}
+                        value={searxngUrlInput}
+                        disabled={!loaded || savingSearxngUrl}
+                        onChange={(e) => setSearxngUrlInput(e.target.value)}
+                      />
+                      <Button
+                        type="button"
+                        onClick={saveSearxngUrl}
+                        disabled={!loaded || savingSearxngUrl || searxngUrlInput.trim() === searxngUrlSaved}
+                      >
+                        {t("settings.save")}
+                      </Button>
+                    </div>
+                    {searxngUrlSaved === "" && (
+                      <p className="text-amber-500 text-xs">{t("settings.searxngMissingUrl")}</p>
+                    )}
+                    <p className="text-muted-foreground text-xs leading-relaxed">{t("settings.searxngHelp")}</p>
+                    <p className="text-muted-foreground text-xs leading-relaxed">{t("settings.searxngNetworkHelp")}</p>
                   </div>
                 )}
 
