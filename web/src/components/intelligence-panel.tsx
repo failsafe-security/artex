@@ -84,10 +84,16 @@ export function IntelligencePanel({
   scope,
   scopeId,
   onNavigate,
+  unreadIds,
+  onViewed,
 }: {
   scope: "tasks" | "assets";
   scopeId: string;
   onNavigate?: () => void;
+  // Ids of intelligence that arrived since the user last looked at the task's
+  // Task intelligence tab. Opening an item marks it as viewed.
+  unreadIds?: ReadonlySet<string>;
+  onViewed?: (item: TaskIntelligence) => void;
 }) {
   const { ui } = useUITranslation();
 
@@ -147,7 +153,10 @@ export function IntelligencePanel({
       clearInterval(timer);
     };
   }, [scope, scopeId, kind, status, query, page, refresh]);
-  const open = (item: TaskIntelligence) => setSelected(item);
+  const open = (item: TaskIntelligence) => {
+    onViewed?.(item);
+    setSelected(item);
+  };
   const close = () => setSelected(null);
   const navigate = () => {
     close();
@@ -284,7 +293,14 @@ export function IntelligencePanel({
                   <TableRow key={item.id}>
                     <TableCell className="align-top whitespace-normal">
                       <div className="flex min-w-0 flex-col items-start gap-1">
-                        <StatusBadge domain="intelligence" value={item.kind} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge domain="intelligence" value={item.kind} />
+                          {unreadIds?.has(String(item.id)) ? (
+                            <Badge variant="destructive" className="h-4 px-1.5 text-[10px] uppercase leading-none">
+                              {ui("screen.50ef2f4cf6a469")}
+                            </Badge>
+                          ) : null}
+                        </div>
                         <span className="max-w-full [overflow-wrap:anywhere]">{item.title}</span>
                       </div>
                     </TableCell>
