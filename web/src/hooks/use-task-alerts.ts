@@ -95,6 +95,8 @@ export type TaskAlerts = {
   intelligenceUnreadCount: number;
   markFindingViewed: (finding: Finding) => void;
   markIntelligenceViewed: (item: TaskIntelligence) => void;
+  markAllFindingsViewed: () => void;
+  markAllIntelligenceViewed: () => void;
 };
 
 export function useTaskAlerts(taskId: string): TaskAlerts {
@@ -116,6 +118,21 @@ export function useTaskAlerts(taskId: string): TaskAlerts {
       stateRef.current = {
         ...stateRef.current,
         [kind]: { ...current, unread, viewed: [...viewed] },
+      };
+      publish();
+    },
+    [publish],
+  );
+
+  // Opening the tab that lists a category counts as reading everything currently
+  // in it: clear that category's unread ids in one go.
+  const markAllViewed = React.useCallback(
+    (kind: AlertKind) => {
+      const current = stateRef.current[kind];
+      if (current.unread.length === 0) return;
+      stateRef.current = {
+        ...stateRef.current,
+        [kind]: { ...current, unread: [] },
       };
       publish();
     },
@@ -219,6 +236,8 @@ export function useTaskAlerts(taskId: string): TaskAlerts {
     (item: TaskIntelligence) => markViewed("intelligence", String(item.id)),
     [markViewed],
   );
+  const markAllFindingsViewed = React.useCallback(() => markAllViewed("findings"), [markAllViewed]);
+  const markAllIntelligenceViewed = React.useCallback(() => markAllViewed("intelligence"), [markAllViewed]);
 
   const findingsUnread = React.useMemo(() => new Set(state.findings.unread), [state.findings.unread]);
   const intelligenceUnread = React.useMemo(() => new Set(state.intelligence.unread), [state.intelligence.unread]);
@@ -230,5 +249,7 @@ export function useTaskAlerts(taskId: string): TaskAlerts {
     intelligenceUnreadCount: intelligenceUnread.size,
     markFindingViewed,
     markIntelligenceViewed,
+    markAllFindingsViewed,
+    markAllIntelligenceViewed,
   };
 }

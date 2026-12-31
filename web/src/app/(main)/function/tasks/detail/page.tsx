@@ -320,6 +320,12 @@ function TaskDetailInner() {
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [archiving, setArchiving] = React.useState(false);
   const alerts = useTaskAlerts(id);
+  const { markAllIntelligenceViewed, intelligenceUnreadCount } = alerts;
+
+  // Opening the Task intelligence tab reads every item in it, clearing the unread badge.
+  React.useEffect(() => {
+    if (tab === "intelligence" && intelligenceUnreadCount > 0) markAllIntelligenceViewed();
+  }, [tab, intelligenceUnreadCount, markAllIntelligenceViewed]);
 
   React.useEffect(() => {
     api
