@@ -51,6 +51,8 @@ docker compose --env-file .env.safe -f docker-compose.safe.yml up -d --build
   - [Why FailSafe ARTEX Exists](#why-failsafe-artex-exists)
   - [Why Source-Built and Audited?](#why-source-built-and-audited)
   - [Not a Replacement for Human Pentesters](#not-a-replacement-for-human-pentesters)
+- [What's New in v0.4 & v0.5](#whats-new-in-v04--v05)
+- [Ecosystem Feature Parity](#ecosystem-feature-parity)
 - [Quick Start](#quick-start)
   - [Prerequisites](#prerequisites)
   - [Run with Docker Compose](#run-with-docker-compose)
@@ -71,9 +73,41 @@ docker compose --env-file .env.safe -f docker-compose.safe.yml up -d --build
 
 ## What is FailSafe ARTEX?
 
-**FailSafe ARTEX** is a source-built, locally bound, English-language distribution of [ARTEX](https://github.com/RuoJi6/ARTEX), maintained by **FailSafe Cyber Frontier Labs** — the team behind **GlassBreak** and FailSafe's managed security-testing runtime.
+**FailSafe ARTEX (`v0.5.0-failsafe.1`)** is a source-built, locally bound, English-language distribution of ARTEX maintained by **FailSafe Cyber Frontier Labs** — the team behind **GlassBreak** and FailSafe's managed security-testing runtime.
 
-It compiles directly from audited upstream source (`v0.3.32`), preserves full upstream offensive testing capabilities (Node 22, Playwright MCP/CLI, bundled Chromium, `nmap` raw SYN scans, MITM recording proxy, custom Python tools, and skills), and adds supply-chain pinning, deployment hardening, a full English UI/backend, fast compressed static delivery, opt-in HTTP OAST callbacks, and recorded-exchange identity diffing.
+Built from audited source (zero prebuilt upstream images), FailSafe ARTEX delivers **core offensive and security feature parity with the latest ARTEX ecosystem (`BaaRai/ARTEX v0.7.3` and `ARTEX-Ultra`)** inside a clean, self-contained single-compose deployment: deterministic Go protocol verifiers, FIRST CVSS v3.1 + CWE scoring, Proof-Carrying PoC Bundles, HTTP + native UDP/TCP DNS OAST, an opt-in Target Noise Governor, passive WAF classification, per-asset problem-domain coverage, hostile-target defenses (AST shell-decoded intercept matching, workspace symlink confinement, passive honeypot assessment, prompt-injection tainting), and a fully pinned in-image offensive toolchain.
+
+## What's New in v0.4 & v0.5
+
+- **Deterministic Go Protocol Verifiers (`v0.5.0`)**: Built-in worker tools — `verify_jwt` (alg=none, empty signature, risky `jwk`/`jku`/`x5u`/`kid` headers, weak HMAC secret check), `verify_graphql` (introspection, root types, field-suggestion leakage), `race_http` (2–20 barrier-synchronized concurrent HTTP requests grouped by status/hash/size), and `ingest_openapi_surface` (workspace-confined OpenAPI 3.x / Swagger 2.0 JSON ingestion) — complement `ingest_scan_output` (`nmap`/`nuclei`/`httpx`/`ffuf`) and `diff_identity` BOLA comparison.
+- **Verified Findings, FIRST CVSS v3.1 + CWE & Proof-Carrying PoC Bundles (`v0.5.0`)**: Zero-dependency FIRST CVSS v3.1 base scoring (`cvss/`), canonical CWE normalization, deterministic quote-in-bound-traffic finding verification (`verified` / `partial` / `unverified`), and self-contained PoC bundle exports (`GET /api/exploration/findings/{id}/poc-bundle` JSON or ZIP containing `bundle.json`, `exchanges/*.http`, `reproduce.sh`, and `MANIFEST.sha256`).
+- **OAST Phase 2 — HTTP + Native UDP/TCP DNS Callbacks (`v0.5.0`)**: Opt-in loopback DNS listener (`ARTEX_OAST_DNS_BIND`) alongside HTTP OAST, correlating `<token>.<zone>` and `<exfil>.<token>.<zone>` queries in the same `oast_poll` workflow.
+- **Target Noise Governor (`v0.5.0`)**: Runtime-configurable per-host pacing (`off` / `quiet` / `balanced` / `aggressive`) with jitter, in-flight caps, and automatic `429`/`503` backoff in **System → Settings** (`GET/PUT /api/settings/noise`).
+- **Pinned In-Image Offensive Toolchain (`v0.4.0`)**: `hydra`, `sqlmap`, `ffuf`, `httpx`, `nuclei` (+ 14,178 baked templates), `impacket`, NetExec (`nxc`), `certipy-ad`, SMB/LDAP/SNMP/SSH/DB clients, `testssl.sh`, `sslscan`, `dnsx`, `subfinder`, and 10 SHA-256 verified wordlists (including `rockyou.txt`), verified offline by `artex-verify-tools` and guarded against drift by `internal/toolinventory`.
+- **Per-Asset Problem-Domain Coverage & Gap-Driven Planning (`v0.4.0`)**: Tracks 9 canonical vulnerability classes (`auth`, `authz`, `injection`, `xss`, `ssrf`, `file`, `logic`, `exposure`, `service`) per in-scope asset from anchored facts and findings (including negative results), surfacing exact gaps to the Planner and Task Overview UI.
+- **Passive WAF Classification & Time-Boxed Rules (`v0.4.0`)**: Zero-I/O passive WAF detection (Cloudflare, AWS WAF, Akamai, Imperva, ModSecurity/CRS, SafeLine, Alibaba Cloud WAF) on captured and HAR-imported traffic, plus `expires_at` / `ttl_minutes` auto-expiring exceptions on command, global asset, and task intercept rules.
+- **Comprehensive Security Audit & Hostile-Target Defenses (`v0.4.0`–`v0.5.0`)**: Resolves all eight `v0.5.0` audit findings (`F1`–`F8` — workspace symlink confinement, 16 GiB archive cap, chat attachment path validation, HTTP server idle/header caps, loopback container proxy, `ARTEX_SETUP_TOKEN` + password-version JWT revocation + IPv6 `/64` login throttling, loopback-default `/mcp` allowlist), plus AST `mvdan.cc/sh` shell-decoded intercept matching, randomized 128-bit nonce untrusted data envelopes, built-in `v9` host-escape rules, passive honeypot assessment, post-tool prompt-injection tainting, `.mil`/`.int` defaults, `/0` wildcard CIDR rejection, console same-origin CSP, and `GET /api/ready`.
+- **Local Model Gateway Presets (`v0.4.0`)**: One-click presets and safe `127.0.0.1`-only discovery for Ollama, LM Studio, vLLM, LiteLLM, LocalAI, llama.cpp, One API/New API, and Jan in **System → LLM**.
+
+## Ecosystem Feature Parity
+
+FailSafe ARTEX stays actively engineered at **core offensive and security feature parity with the latest ARTEX ecosystem** (`BaaRai/ARTEX v0.7.3`, `ARTEX-Ultra`, and audited `RuoJi6/ARTEX`) while avoiding heavy multi-container Kubernetes/SIEM complexity:
+
+| Capability | FailSafe ARTEX `v0.5.0-failsafe.1` | Ecosystem Reference |
+| --- | --- | --- |
+| **Deterministic Go verifiers** (`verify_jwt`, `verify_graphql`, `race_http`, `ingest_openapi_surface`, `ingest_scan_output`, `diff_identity`) | Included | `BaaRai/ARTEX v0.7.3` |
+| **FIRST CVSS v3.1 + CWE scoring, verified findings & PoC Bundles (JSON/ZIP + SHA-256 manifest)** | Included | `BaaRai/ARTEX v0.6.0–v0.7.3` |
+| **Out-of-band callbacks (HTTP + native UDP/TCP DNS OAST)** | Included (opt-in loopback) | `BaaRai/ARTEX v0.7.3` |
+| **Target Noise Governor (`off`/`quiet`/`balanced`/`aggressive` + `429`/`503` backoff)** | Included | `BaaRai/ARTEX v0.7.0` |
+| **AST `mvdan.cc/sh` shell-decoded intercept matching & randomized nonce envelopes** | Included | `BaaRai/ARTEX v0.7.0–v0.7.3` |
+| **Password-version JWT revocation, IPv6 `/64` login throttling, optional setup token, console CSP & `/api/ready`** | Included | `BaaRai/ARTEX v0.5.0–v0.7.3` |
+| **Per-asset 9-domain coverage & gap-driven planning** | Included | `ARTEX-Ultra` |
+| **Passive WAF classification on captured & HAR traffic** | Included | `ARTEX-Ultra` |
+| **Time-boxed `expires_at` intercept exceptions & hostile-target defenses (host-escape `v9`, honeypot assessment, prompt-injection tainting)** | Included | `ARTEX-Ultra` |
+| **Local model gateway presets & safe `127.0.0.1` discovery** | Included | `ARTEX-Ultra` |
+| **Pinned snapshot/SHA-256 in-image offensive toolchain + `artex-verify-tools` + full English CI guard** | FailSafe signature | Source-audited single compose |
+
+See [`audit/artex-v0.5.0-audit.md`](audit/artex-v0.5.0-audit.md) for the full side-by-side security and parity review.
 
 <a id="why-failsafe-artex-exists"></a>
 <details>
@@ -207,18 +241,19 @@ Use `Dockerfile.safe` for the full, verified runtime.
 ```mermaid
 flowchart TD
     OP["Operator / API / Optional MCP"] --> GOALS["Goals Agent<br/>(objective & constraints)"]
-    GOALS --> GRAPH[("PostgreSQL<br/>Exploration Graph · Assets · Findings")]
-    GRAPH --> PLAN["Event-Driven Planner"]
-    PLAN -- "Intents" --> WORK["Concurrent Workers (1–50)<br/>Multi-Model Pool"]
+    GOALS --> GRAPH[("PostgreSQL<br/>Exploration Graph · 9-Domain Coverage · Findings")]
+    GRAPH --> PLAN["Event-Driven Planner<br/>(gap-driven dispatch)"]
+    PLAN -- "Intents" --> WORK["Concurrent Workers (1–50)<br/>Multi-Model Pool · Prompt-Injection Taint Guard"]
 
-    WORK --> TOOLS["Shell · Python · Skills · Browser MCP"]
-    WORK --> OAST["Opt-in OAST Listener<br/>(oast_token / oast_poll)"]
-    TOOLS --> PROXY["MITM Recording Proxy<br/>(SQLite WAL + FTS5)"]
+    WORK --> TOOLS["Pinned Toolchain · Deterministic Verifiers<br/>(verify_jwt · verify_graphql · race_http · OpenAPI · Browser)"]
+    WORK --> OAST["Opt-in OAST Fabric<br/>(HTTP + Native UDP/TCP DNS)"]
+    TOOLS --> GOV["Target Noise Governor &<br/>AST Shell-Decoded Intercept Gate"]
+    GOV --> PROXY["Loopback MITM Recording Proxy<br/>(SQLite WAL + FTS5 + Passive WAF)"]
     PROXY --> TARGET["Authorized Target"]
 
-    WORK -- "Assets · Facts · Intelligence · PoCs" --> GRAPH
+    WORK -- "Assets · Honeypot Signals · Facts · PoCs" --> GRAPH
     PROXY -- "Bound HTTP Evidence · diff_identity" --> GRAPH
-    GRAPH --> REP["Reporter & Retester<br/>Cases · Reports · Notifications"]
+    GRAPH --> REP["Reporter & Retester<br/>CVSS 3.1/CWE · Proof-Carrying PoC Bundles"]
     OP <--> MAIN["Main Conversation Agent<br/>(live steering & hints)"]
     MAIN <--> GRAPH
 ```
@@ -291,11 +326,12 @@ ARTEX_PG_DSN=postgres://user:pass@127.0.0.1:5432/artex_test?sslmode=disable go t
 
 | Guide | Purpose |
 | --- | --- |
+| [`audit/artex-v0.5.0-audit.md`](audit/artex-v0.5.0-audit.md) | `v0.5.0` full security pass (`F1`–`F8` fixes) and adversarial parity review vs. `BaaRai/ARTEX v0.7.3` & `ARTEX-Ultra` |
 | [`UPSTREAM.md`](UPSTREAM.md) | Upstream provenance, deliberate changes from `RuoJi6/ARTEX`, every pin of the image build, and update policy |
 | [`SECURITY.md`](SECURITY.md) | Vulnerability disclosure, deployment hardening, supply chain, and residual risks |
 | [`audit/artex-v0.3.32-audit.md`](audit/artex-v0.3.32-audit.md) | Full source-import security audit of upstream `v0.3.15` → `v0.3.32` |
 | [`audit/artex-v0.3.15-audit.md`](audit/artex-v0.3.15-audit.md) | Initial `v0.3.15` source audit and November 2026 implant analysis |
-| [`docs/oast.md`](docs/oast.md) | Configuring and using the opt-in HTTP OAST callback fabric |
+| [`docs/oast.md`](docs/oast.md) | Configuring and using the opt-in HTTP + native UDP/TCP DNS OAST callback fabric |
 | [`docs/vulnerability-traffic-evidence.md`](docs/vulnerability-traffic-evidence.md) | How recorded HTTP evidence binds to findings and exports |
 | [`HTTP_USER_AGENT.md`](HTTP_USER_AGENT.md) | Outbound HTTP User-Agent randomization and `ARTEX_HTTP_USER_AGENT` override |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release-by-release changelog |
@@ -323,11 +359,11 @@ FailSafe ARTEX is actively maintained as the top open-source derivative of ARTEX
 
 High-impact areas where PRs are especially welcome:
 
-- **OAST Phase 2 (`oast/`):** authoritative-only DNS and SMTP callback listeners, external/interactsh-compatible provider mode, and automatic finding promotion (`poe_level=3`).
+- **OAST Phase 3 (`oast/`):** SMTP callback listener, external/interactsh-compatible provider mode for non-inbound environments, and automatic finding verification promotion.
 - **Reporting & CI/CD outputs:** SARIF 2.1.0 finding export for GitHub Code Scanning and CI security gates.
-- **Skills & recon workflows (`skills/`):** modular, locked-dependency security testing skills for APIs, auth flows, GraphQL, cloud misconfigurations, and modern SPAs.
-- **Performance & reliability:** faster graph queries, prompt-cache hit-rate wins, and regression coverage across providers.
-- **Upstream security reviews:** helping audit future `RuoJi6/ARTEX` releases under [`UPSTREAM.md`](UPSTREAM.md).
+- **Additional deterministic verifiers (`agent/`):** SQLi timing/boolean verifier, multi-identity `AuthMatrix` replay, and GraphQL batching/authorization matrix probes.
+- **Skills & recon workflows (`skills/`):** modular, locked-dependency security testing skills for APIs, auth flows, cloud misconfigurations, and modern SPAs.
+- **Performance & reliability:** faster graph queries, deferred built-in tool schema compression, and regression coverage across providers.
 
 Browse [`good first issue`](https://github.com/failsafe-security/artex/labels/good%20first%20issue) and [`help wanted`](https://github.com/failsafe-security/artex/labels/help%20wanted) issues, read [`CONTRIBUTING.md`](CONTRIBUTING.md), and open a PR. If FailSafe ARTEX helps your team, consider starring or forking the repository to help more security engineers find an audited, English-first build.
 
