@@ -39,6 +39,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useTaskAlerts } from "@/hooks/use-task-alerts";
 import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
 import type { LLMProfile, Task } from "@/lib/types";
@@ -318,6 +319,7 @@ function TaskDetailInner() {
   const [pendingAgentNames, setPendingAgentNames] = React.useState<string[]>([]);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [archiving, setArchiving] = React.useState(false);
+  const alerts = useTaskAlerts(id);
 
   React.useEffect(() => {
     api
@@ -599,16 +601,27 @@ function TaskDetailInner() {
         {/* Tabs */}
         <div className="no-scrollbar min-w-0 overflow-x-auto">
           <TabsList variant="default" className="min-w-max">
-            {TABS(ui).map((t) => (
-              <TabsTrigger key={t.value} value={t.value}>
-                {t.label}
-                {t.value === "intercept" && interceptPendingCount > 0 && (
-                  <span className="ml-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold leading-none text-white">
-                    {interceptPendingCount > 99 ? "99+" : interceptPendingCount}
-                  </span>
-                )}
-              </TabsTrigger>
-            ))}
+            {TABS(ui).map((t) => {
+              const unreadCount = t.value === "intelligence" ? alerts.intelligenceUnreadCount : 0;
+              return (
+                <TabsTrigger key={t.value} value={t.value}>
+                  {t.label}
+                  {unreadCount > 0 && (
+                    <span
+                      className="ml-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold leading-none text-white"
+                      title={ui("screen.50ef2f4cf6a469")}
+                    >
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  )}
+                  {t.value === "intercept" && interceptPendingCount > 0 && (
+                    <span className="ml-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold leading-none text-white">
+                      {interceptPendingCount > 99 ? "99+" : interceptPendingCount}
+                    </span>
+                  )}
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
         </div>
       </header>
@@ -636,7 +649,12 @@ function TaskDetailInner() {
           <BroadcastTab taskId={id} />
         </TabsContent>
         <TabsContent value="intelligence" className="mt-0">
-          <IntelligencePanel scope="tasks" scopeId={id} />
+          <IntelligencePanel
+            scope="tasks"
+            scopeId={id}
+            unreadIds={alerts.intelligenceUnread}
+            onViewed={alerts.markIntelligenceViewed}
+          />
         </TabsContent>
         <TabsContent value="findings" className="mt-0">
           <FindingsTab taskId={id} />
