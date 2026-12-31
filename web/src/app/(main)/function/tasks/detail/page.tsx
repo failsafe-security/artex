@@ -320,6 +320,12 @@ function TaskDetailInner() {
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [archiving, setArchiving] = React.useState(false);
   const alerts = useTaskAlerts(id);
+  const { markAllFindingsViewed, findingsUnreadCount } = alerts;
+
+  // Opening the Findings tab reads every finding in it, clearing the unread badge.
+  React.useEffect(() => {
+    if (tab === "findings" && findingsUnreadCount > 0) markAllFindingsViewed();
+  }, [tab, findingsUnreadCount, markAllFindingsViewed]);
 
   React.useEffect(() => {
     api
