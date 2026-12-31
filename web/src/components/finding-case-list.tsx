@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
 import { useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
+import { findingAlertKey } from "@/lib/task-alerts";
 import type {
   Finding,
   FindingCase,
@@ -62,6 +63,8 @@ export function FindingCaseMemberRow({
   contextTask,
   matched = true,
   nested = false,
+  unread = false,
+  onViewed,
 }: {
   finding: Finding;
   selected?: boolean;
@@ -69,6 +72,8 @@ export function FindingCaseMemberRow({
   contextTask?: string;
   matched?: boolean;
   nested?: boolean;
+  unread?: boolean;
+  onViewed?: () => void;
 }) {
   const { ui } = useUITranslation();
 
@@ -92,19 +97,30 @@ export function FindingCaseMemberRow({
       ) : null}
       <StatusBadge domain="severity" value={f.severity} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <Link
-          className="truncate font-medium hover:underline"
-          href={`/function/findings/detail?id=${id}${contextTask ? `&context_task=${contextTask}` : ""}`}
-        >
-          #{id} {[f.name, f.vulnclass].find((v) => v?.trim()) ?? ui("screen.54b89f90127458")}
-        </Link>
+        <div className="flex min-w-0 items-center gap-2">
+          {unread ? (
+            <Badge variant="destructive" className="h-4 shrink-0 px-1.5 text-[10px] uppercase leading-none">
+              {ui("screen.50ef2f4cf6a469")}
+            </Badge>
+          ) : null}
+          <Link
+            className="truncate font-medium hover:underline"
+            href={`/function/findings/detail?id=${id}${contextTask ? `&context_task=${contextTask}` : ""}`}
+            onClick={() => onViewed?.()}
+          >
+            #{id} {[f.name, f.vulnclass].find((v) => v?.trim()) ?? ui("screen.54b89f90127458")}
+          </Link>
+        </div>
         <span className="truncate text-muted-foreground text-xs">{f.summary}</span>
       </div>
       {!matched ? <Badge variant="outline">{ui("screen.7852ff0b787df8")}</Badge> : null}
       {f.inherited ? <Badge variant="outline">{ui("screen.44630dd91821d1")}</Badge> : null}
       <StatusBadge domain="finding" value={f.status} />
       <Button asChild variant="ghost" size="sm">
-        <Link href={`/function/findings/detail?id=${id}${contextTask ? `&context_task=${contextTask}` : ""}`}>
+        <Link
+          href={`/function/findings/detail?id=${id}${contextTask ? `&context_task=${contextTask}` : ""}`}
+          onClick={() => onViewed?.()}
+        >
           {ui("screen.a08bfa0c50e289")}
         </Link>
       </Button>
@@ -121,6 +137,8 @@ export function FindingCaseMembers({
   contextTask,
   nested = false,
   renderRecords,
+  unreadIds,
+  onViewed,
 }: {
   caseId: string;
   version?: number;
@@ -130,6 +148,8 @@ export function FindingCaseMembers({
   contextTask?: string;
   nested?: boolean;
   renderRecords?: (items: Finding[]) => React.ReactNode;
+  unreadIds?: ReadonlySet<string>;
+  onViewed?: (finding: Finding) => void;
 }) {
   const { ui } = useUITranslation();
 
@@ -185,6 +205,8 @@ export function FindingCaseMembers({
               onSelect={onSelect}
               contextTask={contextTask}
               matched={!matchedIds || matchedIds.includes(Number(f.finding_id))}
+              unread={unreadIds?.has(findingAlertKey(f))}
+              onViewed={() => onViewed?.(f)}
             />
           ))}
       {data.total > 10 ? (
@@ -334,6 +356,8 @@ export function FindingCaseList({
   onTotal,
   refreshKey = 0,
   reviewRefreshKey = 0,
+  unreadIds,
+  onViewed,
 }: {
   query: Omit<FindingQuery, "page" | "pageSize">;
   selectedIds?: Set<string>;
@@ -344,6 +368,8 @@ export function FindingCaseList({
   onTotal?: (total: number) => void;
   refreshKey?: number;
   reviewRefreshKey?: number;
+  unreadIds?: ReadonlySet<string>;
+  onViewed?: (finding: Finding) => void;
 }) {
   const { ui } = useUITranslation();
 
@@ -424,22 +450,28 @@ export function FindingCaseList({
               onSelect={onSelect}
               contextTask={contextTask}
               readOnly={readOnly}
+              unreadIds={unreadIds}
+              onViewed={onViewed}
             />
           );
         }
-        if (row.finding)
+        if (row.finding) {
+          const finding = row.finding;
           return (
             <Card key={`finding:${row.finding.finding_id}`} className="gap-0 py-0">
               <CardContent className="px-0">
                 <FindingCaseMemberRow
-                  finding={row.finding}
-                  selected={selectedIds?.has(row.finding.finding_id ?? row.finding.id)}
+                  finding={finding}
+                  selected={selectedIds?.has(finding.finding_id ?? finding.id)}
                   onSelect={readOnly ? undefined : onSelect}
                   contextTask={contextTask}
+                  unread={unreadIds?.has(findingAlertKey(finding))}
+                  onViewed={() => onViewed?.(finding)}
                 />
               </CardContent>
             </Card>
           );
+        }
         return null;
       })}
       {data?.total === 0 ? (
@@ -473,6 +505,8 @@ export function FindingCaseFolder({
   presentation = "compact",
   className,
   renderRecords,
+  unreadIds,
+  onViewed,
 }: {
   row: FindingCaseListRow;
   selectedIds?: Set<string>;
@@ -482,6 +516,8 @@ export function FindingCaseFolder({
   presentation?: "compact" | "records" | "task" | "asset";
   className?: string;
   renderRecords?: (items: Finding[]) => React.ReactNode;
+  unreadIds?: ReadonlySet<string>;
+  onViewed?: (finding: Finding) => void;
 }) {
   const { ui } = useUITranslation();
 
@@ -588,6 +624,8 @@ export function FindingCaseFolder({
             selectedIds={selectedIds}
             onSelect={readOnly ? undefined : onSelect}
             contextTask={contextTask}
+            unreadIds={unreadIds}
+            onViewed={onViewed}
           />
         </CardContent>
       ) : null}

@@ -29,6 +29,7 @@ import { api } from "@/lib/api";
 import { type FindingSortField, filterAndSortFindings } from "@/lib/finding-severity";
 import { useStoredSortPreference } from "@/lib/sort-preference";
 import { SEVERITY_FILTER_OPTIONS, statusMeta } from "@/lib/status";
+import { findingAlertKey } from "@/lib/task-alerts";
 import type { Finding, FindingStatus, Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -57,10 +58,14 @@ function Row({
   f,
   contextTaskId,
   onStatus,
+  unread,
+  onViewed,
 }: {
   f: Finding;
   contextTaskId: string;
   onStatus: (f: Finding, next: FindingStatus) => void;
+  unread?: boolean;
+  onViewed?: () => void;
 }) {
   const { ui } = useUITranslation();
 
@@ -71,7 +76,11 @@ function Row({
       <div className="flex w-full items-center gap-3 px-4 py-3 text-sm hover:bg-accent/40">
         <button
           type="button"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            const next = !open;
+            setOpen(next);
+            if (next) onViewed?.();
+          }}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           <ChevronRightIcon
@@ -80,6 +89,11 @@ function Row({
           <StatusBadge domain="severity" value={f.severity} dot />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex min-w-0 items-center gap-2">
+              {unread && (
+                <Badge variant="destructive" className="h-4 shrink-0 px-1.5 text-[10px] uppercase leading-none">
+                  {ui("screen.50ef2f4cf6a469")}
+                </Badge>
+              )}
               <span className="truncate font-medium">{findingLabel(f, ui)}</span>
               {f.inherited && f.source_task_id && (
                 <Badge variant="outline" className="shrink-0">
@@ -142,6 +156,7 @@ function Row({
         {f.finding_id && (
           <Link
             href={`/function/findings/detail?id=${f.finding_id}&context_task=${contextTaskId}`}
+            onClick={() => onViewed?.()}
             className="text-muted-foreground hover:text-primary inline-flex shrink-0 items-center gap-0.5 text-xs"
             title={ui("screen.047605fb3fa9cf")}
           >
@@ -162,7 +177,15 @@ function Row({
   );
 }
 
-export function FindingsTab({ taskId }: { taskId: string }) {
+export function FindingsTab({
+  taskId,
+  unreadIds,
+  onViewed,
+}: {
+  taskId: string;
+  unreadIds?: ReadonlySet<string>;
+  onViewed?: (finding: Finding) => void;
+}) {
   const { ui, liveUI } = useUITranslation();
 
   const { t } = useTranslation();
@@ -346,6 +369,8 @@ export function FindingsTab({ taskId }: { taskId: string }) {
         }}
         contextTask={taskId}
         reviewRefreshKey={reviewRefreshKey}
+        unreadIds={unreadIds}
+        onViewed={onViewed}
       />
       {[
         ...new Set(
@@ -370,6 +395,8 @@ export function FindingsTab({ taskId }: { taskId: string }) {
             }}
             contextTask={taskId}
             readOnly
+            unreadIds={unreadIds}
+            onViewed={onViewed}
           />
         </div>
       ))}
@@ -395,7 +422,14 @@ export function FindingsTab({ taskId }: { taskId: string }) {
               </span>
             </div>
             {items.map((f) => (
-              <Row key={f.id} f={f} contextTaskId={taskId} onStatus={onStatus} />
+              <Row
+                key={f.id}
+                f={f}
+                contextTaskId={taskId}
+                onStatus={onStatus}
+                unread={unreadIds?.has(findingAlertKey(f))}
+                onViewed={() => onViewed?.(f)}
+              />
             ))}
             {items.length === 0 && (
               <p className="px-4 py-8 text-center text-sm text-muted-foreground">
