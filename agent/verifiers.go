@@ -265,11 +265,11 @@ func (t *ToolSet) verifyJWT() actool.CoreTool {
 				CandidateSecrets []string `json:"candidate_secrets"`
 			}
 			if err := json.Unmarshal(raw, &in); err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(fmt.Sprintf("invalid arguments: %v", err)), nil
 			}
 			res, err := analyzeJWT(in.Token, in.CandidateSecrets)
 			if err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(err.Error()), nil
 			}
 			return jsonResult(res)
 		},
@@ -396,12 +396,12 @@ func (t *ToolSet) verifyGraphQL() actool.CoreTool {
 				Headers map[string]string `json:"headers"`
 			}
 			if err := json.Unmarshal(raw, &in); err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(fmt.Sprintf("invalid arguments: %v", err)), nil
 			}
 			client := t.verifierHTTPClient(15 * time.Second)
 			res, err := t.probeGraphQL(ctx, client, in.URL, in.Headers)
 			if err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(err.Error()), nil
 			}
 			return jsonResult(res)
 		},
@@ -558,7 +558,7 @@ func (t *ToolSet) raceHTTP() actool.CoreTool {
 				Concurrency int               `json:"concurrency"`
 			}
 			if err := json.Unmarshal(raw, &in); err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(fmt.Sprintf("invalid arguments: %v", err)), nil
 			}
 			if in.Concurrency == 0 {
 				in.Concurrency = 8
@@ -566,7 +566,7 @@ func (t *ToolSet) raceHTTP() actool.CoreTool {
 			client := t.verifierHTTPClient(20 * time.Second)
 			res, err := t.runRaceHTTP(ctx, client, in.Method, in.URL, in.Headers, in.Body, in.Concurrency)
 			if err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(err.Error()), nil
 			}
 			return jsonResult(res)
 		},
@@ -734,22 +734,22 @@ func (t *ToolSet) ingestOpenAPISurface() actool.CoreTool {
 				BaseURL string `json:"base_url"`
 			}
 			if err := json.Unmarshal(raw, &in); err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(fmt.Sprintf("invalid arguments: %v", err)), nil
 			}
 			if t.as == nil {
-				return actool.Result{}, errors.New("asset store is unavailable")
+				return actool.Errorf("asset store is unavailable"), nil
 			}
 			resolved, err := resolveScanFilePath(ctx, strings.TrimSpace(in.Path))
 			if err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(err.Error()), nil
 			}
 			data, err := readCappedFile(resolved, maxOpenAPIBytes)
 			if err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(err.Error()), nil
 			}
 			summary, ops, err := parseOpenAPISpec(data, in.BaseURL)
 			if err != nil {
-				return actool.Result{}, err
+				return actool.Errorf(err.Error()), nil
 			}
 
 			blockRules, _ := t.as.ListAssetInterceptRules()
